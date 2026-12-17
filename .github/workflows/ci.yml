@@ -1,0 +1,129 @@
+name: CI
+
+on:
+  workflow_dispatch:
+    inputs:
+      draft:
+        description: Build Windows x64 and create a private release draft
+        type: boolean
+        default: false
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  ci:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - run: npm ci
+
+      - run: npm test
+
+      - run: npm run build
+
+      - run: cargo fmt --all -- --check
+
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Start Windows audio services for WASAPI tests
+        shell: pwsh
+        run: |
+          foreach ($service in 'AudioEndpointBuilder', 'Audiosrv') {
+            if ((Get-Service $service).StartType -eq 'Disabled') {
+              Set-Service $service -StartupType Manual
+            }
+            Start-Service $service
+            Get-Service $service
+          }
+
+      - name: Test workspace and check for a Windows playback endpoint
+        shell: pwsh
+        run: |
+          $render = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Render'
+          $endpoints = if (Test-Path $render) {
+            Get-ChildItem $render | Where-Object { $_.GetValue('DeviceState') -eq 1 }
+          }
+          if ($endpoints) {
+            cargo test --workspace --locked
+          } else {
+            Write-Output '::notice::No active Windows render endpoint. Skipping physical WASAPI enumeration only.'
+            cargo test --workspace --locked -- --skip devices::tests::enumerate_and_resolve_output_devices
+          }
+
+  installer:
+    if: github.event_name == 'workflow_dispatch' && inputs.draft && github.ref == 'refs/heads/master'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: installer
+      - run: npm ci
+      - run: npx --yes "@tauri-apps/cli@2.10.0" build --bundles nsis -- --locked
+      - name: Verify installer and collect release files
+        shell: pwsh
+        run: |
+          $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Unexpected version' }
+          $exe = "SoundHotkeys_${version}_x64-setup.exe"
+          New-Item -ItemType Directory -Path draft | Out-Null
+          Copy-Item "target/release/bundle/nsis/$exe" draft
+          Copy-Item "docs/releases/$version.md" draft/notes.md
+          $hash = (Get-FileHash "draft/$exe" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $exe" | Set-Content draft/SHA256SUMS -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: draft/
+          if-no-files-found: error
+
+  draft:
+    needs: [ci, installer]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: soundhotkeys-release-draft
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-x64
+      - name: Create unpublished draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha256sum --check SHA256SUMS
+          exe=(SoundHotkeys_*_x64-setup.exe)
+          [[ ${#exe[@]} == 1 && ${exe[0]} =~ ^SoundHotkeys_([0-9]+\.[0-9]+\.[0-9]+)_x64-setup\.exe$ ]]
+          version="${BASH_REMATCH[1]}"
+          gh release create "v$version" --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --draft --prerelease --title "SoundHotkeys $version" \
+            --notes-file notes.md "${exe[0]}" SHA256SUMS

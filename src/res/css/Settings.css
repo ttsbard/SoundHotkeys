@@ -1,0 +1,158 @@
+/* #region Settings tab */
+
+/* Open, the form takes the place of the soundboard: the list, its commands and the popups of
+   the action panel step aside (`renderer/index.ts` sets the class). */
+#panel-right.settings-open > #soundlist-actions,
+#panel-right.settings-open > ms-soundlist,
+#panel-right.settings-open > #right-footer,
+#panel-right.settings-open > .actionpanel-container {
+	display: none;
+}
+
+ms-settings {
+	display: none;
+	flex-direction: column;
+	height: 100%;
+	color: var(--color-white);
+	font-family: Roboto;
+	font-size: 13px;
+}
+
+#panel-right.settings-open > ms-settings {
+	display: flex;
+}
+
+ms-settings .settings-header {
+	flex: 0 0 auto;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 16px;
+	background-color: var(--color-normalL);
+	border-bottom: 1px solid var(--color-darkL);
+}
+
+ms-settings .settings-header h1 {
+	flex: 1 1 auto;
+	margin: 0;
+	font-size: 13px;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	color: var(--color-white);
+}
+
+ms-settings .settings-back {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	border: none;
+	background: none;
+	padding: 6px 10px;
+	color: var(--color-white);
+	cursor: pointer;
+	transition: background-color 0.1s;
+}
+
+ms-settings .settings-back:hover {
+	background-color: var(--color-light);
+}
+
+ms-settings .settings-back:focus-visible {
+	outline: 2px solid var(--color-link);
+	outline-offset: -2px;
+}
+
+ms-settings .settings-back i {
+	font-size: 20px;
+	line-height: 1;
+}
+
+ms-settings .settings-body {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow-y: auto;
+	overflow-x: hidden;
+	padding: 0 16px 16px;
+}
+
+ms-settings .settings-section {
+	max-width: 480px;
+	padding: 12px 0 16px;
+}
+
+ms-settings .settings-section + .settings-section {
+	border-top: 1px solid var(--color-darkL);
+}
+
+ms-settings .settings-section>*:not(:last-child) {
+	margin-bottom: 12px;
+}
+
+ms-settings .settings-section-title {
+	margin: 0 0 12px;
+	font-size: 11px;
+	font-weight: bold;
+	text-transform: uppercase;
+	color: var(--color-grayL);
+}
+
+/* The labels and the buttons are built with the helpers of the dialogs, which style them
+   inside a modal only: the same look, here, each label on a line of its own. */
+ms-settings .modal-label {
+	color: var(--color-white);
+	font-size: 11px;
+	display: block;
+	text-transform: uppercase;
+	font-weight: bold;
+}
+
+ms-settings .settings-hint {
+	margin: 0;
+	font-size: 12px;
+	color: var(--color-white);
+	line-height: 1.6;
+}
+
+ms-settings .settings-hint kbd {
+	margin-right: 2px;
+}
+
+ms-settings .settings-footer {
+	flex: 0 0 auto;
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+	padding: 16px;
+	background-color: var(--color-normalL);
+}
+
+ms-settings .settings-footer button {
+	border: none;
+	padding: 8px 16px;
+	border-radius: 4px;
+	color: var(--color-white);
+	background-color: transparent;
+	font-family: Roboto;
+	font-size: 13px;
+	text-transform: uppercase;
+}
+
+ms-settings .settings-footer button:hover:not(:disabled) {
+	background-color: var(--color-light);
+}
+
+ms-settings .settings-footer button:focus {
+	outline: none;
+}
+
+ms-settings .settings-footer button:active:not(:disabled) {
+	background-color: var(--color-lightL);
+}
+
+ms-settings .settings-footer button:disabled {
+	color: var(--color-grayL);
+	cursor: default;
+}
+
+/* #endregion */

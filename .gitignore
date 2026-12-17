@@ -1,0 +1,8 @@
+/target/
+**/*.rs.bk
+.DS_Store
+Thumbs.db
+/node_modules/
+/dist/
+.idea/
+scripts/build.local.psd1

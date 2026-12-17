@@ -1,0 +1,61 @@
+[package]
+license.workspace = true
+name = "soundhotkeys"
+version = "0.1.0"
+description = "SoundHotkeys: sounds and groups of sounds on global hotkeys, on two output devices"
+authors = ["Aleksey Efimov"]
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "SoundHotkeys"
+path = "src/main.rs"
+
+[lib]
+# The `_lib` suffix keeps the library from sharing its name with the binary.
+name = "soundhotkeys_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+# The native dialogs that pick the sound files and the folders (`commands/dialogs.rs`).
+tauri-plugin-dialog = "2"
+# `open_repo` and `open_feedback`: the links of the About window, in the browser.
+tauri-plugin-opener = "2"
+
+ms-core = { path = "../crates/ms-core" }
+ms-library = { path = "../crates/ms-library" }
+ms-playback = { path = "../crates/ms-playback" }
+ms-audio = { path = "../crates/ms-audio" }
+ms-input = { path = "../crates/ms-input" }
+
+serde.workspace = true
+serde_json.workspace = true
+log = "0.4"
+# Where the profile of the fork lives: `%APPDATA%`, the `appData` of its Electron.
+dirs = "5"
+# The tray icons, which are PNG: decoded and resized once, when the tray is made. Only the
+# PNG codec is taken, not the whole set of them.
+image = { version = "0.25", default-features = false, features = ["png"] }
+# The sound `playRandomSound` picks.
+fastrand = "2.5"
+# The uuids of the copies of playables (`tree.rs`), as the crates give them.
+uuid.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.58", features = [
+    "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_System_DataExchange",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[dev-dependencies]
+tempfile = "3"

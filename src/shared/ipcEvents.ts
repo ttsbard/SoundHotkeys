@@ -1,0 +1,57 @@
+import { ExposedEvent } from "./events";
+import {
+	ContainerSortedArgs,
+	IPlayArgs,
+	KeyRecordingArgs,
+	NonOptional,
+	PlayablesAddedArgs,
+	SoundboardAddedArgs,
+	WindowState
+} from "./interfaces";
+import { IBaseData, IGroupProgressView, ISettingsData, ISoundboardData, PlaybackEvent, UuidHierarchyData } from "./models/dataInterfaces";
+
+/** The events the backend sends to the UI. Every member is an event name of `AppEvent` in
+ * `crates/ms-core/src/ports.rs`, spelled the same, and carries the same payload. */
+class ConcreteEvents {
+	keybindsStateChanged: ExposedEvent<boolean> | null = null;
+	overlapSoundsStateChanged: ExposedEvent<boolean> | null = null;
+	loopSoundsChanged: ExposedEvent<boolean> | null = null;
+	settingsChanged: ExposedEvent<ISettingsData> | null = null;
+	playablesAdded: ExposedEvent<PlayablesAddedArgs> | null = null;
+	playableChanged: ExposedEvent<IBaseData> | null = null;
+	playableRemoved: ExposedEvent<IBaseData> | null = null;
+	/** Reasons, one per file, why the sounds of an import could not be added. */
+	soundsAddFailed: ExposedEvent<string[]> | null = null;
+	groupProgressChanged: ExposedEvent<IGroupProgressView> | null = null;
+	soundboardAdded: ExposedEvent<SoundboardAddedArgs> | null = null;
+	soundboardChanged: ExposedEvent<ISoundboardData> | null = null;
+	soundboardRemoved: ExposedEvent<ISoundboardData> | null = null;
+	containerSorted: ExposedEvent<ContainerSortedArgs> | null = null;
+	windowStateChanged: ExposedEvent<WindowState> | null = null;
+	windowFocusChanged: ExposedEvent<boolean> | null = null;
+	keyRecordingProgress: ExposedEvent<KeyRecordingArgs> | null = null;
+	currentSoundboardChanged: ExposedEvent<ISoundboardData> | null = null;
+	zoomFactorChanged: ExposedEvent<number> | null = null;
+
+	// Audio
+	/** The copies of a launch, with their instance ids. The audio is played by the backend:
+	 * the UI only tracks the copies, to highlight what plays and to feed the seekbar. */
+	play: ExposedEvent<IPlayArgs> | null = null;
+	/** The last instance of a playable stopped playing. */
+	stop: ExposedEvent<string> | null = null;
+	playing: ExposedEvent<UuidHierarchyData> | null = null;
+	notPlaying: ExposedEvent<UuidHierarchyData> | null = null;
+	/** Why a launch was refused (the free-text reason of the backend, or a code of the error registry). */
+	playError: ExposedEvent<string> | null = null;
+	/** A report of the audio engine about one launched copy: when it starts, ends or fails,
+	 * and where it is (for the seekbar). */
+	playbackEvent: ExposedEvent<PlaybackEvent> | null = null;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+type ExtractExposedEventType<T> = T extends ExposedEvent<infer T> ? T : never;
+type MapEventType<T> = { [P in keyof T]: ExtractExposedEventType<T[P]> }
+
+export type Events = NonOptional<ConcreteEvents>
+export type EventsMap = MapEventType<Events>;
+export const eventsKeys = Object.keys(new ConcreteEvents()) as (keyof Events)[];

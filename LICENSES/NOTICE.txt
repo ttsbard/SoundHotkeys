@@ -1,0 +1,25 @@
+SoundHotkeys
+Copyright (c) 2026 Aleksey Efimov
+SPDX-License-Identifier: GPL-3.0-only
+
+SoundHotkeys adapts the interface, resources and behavior of
+Tom4nt/Mega-Soundboard v0.8.0 and alksef/Mega-Soundboard v2.0.0-alpha.2.
+Original contributions retain their MIT notices.
+See Mega-Soundboard-0.8-MIT.txt and Mega-Soundboard-MIT.txt.
+
+Material Symbols Rounded, Copyright 2020-2023 Google LLC.
+Roboto font files, Copyright 2011 Google Inc.
+See Apache-2.0.txt.
+
+Tauri JavaScript API: see Tauri-API-MIT.txt.
+typeface-roboto CSS: see typeface-roboto-MIT.txt.
+Test audio (crates/ms-audio/tests/fixtures/test_sound.mp3) comes from
+https://github.com/ttsbard/TTSBard (GPL-3.0-only).
+
+Project and source: https://github.com/ttsbard/SoundHotkeys
+
+Rust packages for Windows x64: see Rust-dependencies.txt for versioned
+source links, declared licenses and upstream notices. The webview2-rs
+bindings are covered by WebView2-rs-MIT.txt. Microsoft WebView2 components
+are subject to Microsoft's separate terms.
+WebView2LoaderStatic.lib (Microsoft.Web.WebView2 1.0.3800.47) is covered by WebView2-SDK-LICENSE.txt and WebView2-SDK-NOTICE.txt.

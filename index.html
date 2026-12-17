@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+	<title>SoundHotkeys</title>
+	<meta charset="UTF-8" />
+	<meta http-equiv="Content-Security-Policy" content="script-src 'self';">
+	<link rel="icon" type="image/svg+xml" href="/src/res/img/icon.svg" />
+	<link rel="stylesheet" type="text/css" href="/src/res/css/main.css" />
+	<!-- The transport is bound before the interface is loaded (`src/renderer/main.ts`). -->
+	<script type="module" src="/src/renderer/main.ts"></script>
+</head>
+
+<body class="focused">
+	<!-- The name of the application is not translated. -->
+	<ms-titlebar id="tb" main="SoundHotkeys"></ms-titlebar>
+
+	<!-- Main window body -->
+	<div id="content">
+		<div id="panel-left">
+			<div id="soundboardlistactions">
+				<div id="logo-container">
+					<button id="logo">
+						<span id="logo-indicator"></span>
+					</button>
+					<ms-iconbutton id="update-button" icon="download" tooltip-text="app.update"
+						tooltip-side="right"></ms-iconbutton>
+				</div>
+				<ms-filedroparea id="droparea-addSoundboard">
+					<ms-iconbutton id="button-addSoundboard" icon="playlist_add" tooltip-text="soundboard.add"
+						tooltip-side="left" style="float: right;"></ms-iconbutton>
+				</ms-filedroparea>
+			</div>
+			<ms-soundboardlist id="soundboardlist"></ms-soundboardlist>
+			<div id="sidebar-footer">
+				<button type="button" id="button-openSettings" class="sidebar-footer-button">
+					<i>settings</i>
+					<span data-i18n="settings.open"></span>
+				</button>
+				<button type="button" id="button-quitApp" class="sidebar-footer-button sidebar-quit-button">
+					<i>power_settings_new</i>
+					<span data-i18n="app.quit"></span>
+				</button>
+			</div>
+		</div>
+
+		<div id="sidebar-resizer"></div>
+
+		<div id="panel-right">
+			<div id="soundlist-actions">
+				<ms-searchbox id="searchbox"></ms-searchbox>
+				<ms-iconbutton id="open-folder-button" icon="folder" tooltip-text="soundboard.openFolder"
+					tooltip-side="left" style="float: right;"></ms-iconbutton>
+			</div>
+
+			<ms-soundlist id="soundlist"></ms-soundlist>
+
+			<div id="right-footer">
+				<div id="actionpanel">
+					<ms-iconbutton id="btndevicesettings" icon="volume_up"
+						tooltip-text="actions.audioDevices"></ms-iconbutton>
+					<ms-iconbutton id="btnquicksettings" icon="tune" tooltip-text="actions.quickSettings"></ms-iconbutton>
+					<div id="actionpanel-separator"></div>
+					<ms-iconbutton id="button-stopAll" icon="stop" tooltip-text="actions.stopAll" class="red"></ms-iconbutton>
+				</div>
+
+				<ms-seekbar id="seekbar"></ms-seekbar>
+			</div>
+
+			<div class="actionpanel-container closed" id="devicesettings" style="right: 160px; width: 300px;">
+				<div>
+					<span class="label" data-i18n="devices.main"></span>
+					<ms-dropdown id="dropdown-mainDevice"></ms-dropdown>
+					<ms-slider id="slider-mainDeviceVolume"></ms-slider>
+				</div>
+				<div class="devicesettings-separator"></div>
+				<div>
+					<span class="label" data-i18n="devices.secondary"></span>
+					<ms-dropdown id="dropdown-secondaryDevice"></ms-dropdown>
+					<ms-slider id="slider-secondaryDeviceVolume"></ms-slider>
+				</div>
+			</div>
+
+			<div class="actionpanel-container closed" id="quicksettings" style="right: 117px;">
+				<div>
+					<span class="label" data-i18n="quickSettings.title"></span>
+					<ms-toggler id="toggler-enableKeybinds" text="quickActions.keybinds"></ms-toggler>
+					<ms-toggler id="toggler-overlapSounds" text="quickActions.overlapSounds"></ms-toggler>
+					<ms-toggler id="toggler-loopSounds" text="quickActions.loopSounds"></ms-toggler>
+				</div>
+			</div>
+
+			<!-- The settings, on a tab of their own: shown in place of the soundboard. -->
+			<ms-settings id="settings"></ms-settings>
+		</div>
+
+		<div id="tooltip-layer"></div>
+
+		<!-- Message host -->
+		<ms-message-host id="message-host"></ms-message-host>
+
+		<template id="message">
+			<div class="message hidden">
+				<div class="message-wrapper">
+					<div class="message-content">Message test long message</div>
+					<button class="message-close-button">close</button>
+				</div>
+				<div class="message-bar"></div>
+			</div>
+		</template>
+	</div>
+</body>
+
+</html>

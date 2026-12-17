@@ -1,0 +1,370 @@
+ms-grouprow {
+	display: block;
+	font-family: Roboto;
+	font-size: 14px;
+	color: var(--color-white);
+	margin: 4px 0;
+}
+
+/* #region Header */
+
+ms-grouprow .group-header {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	min-width: 0;
+	padding: 4px 6px;
+	border-radius: 4px;
+	background-color: var(--color-normalL);
+	box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12), 0 1px 2px rgba(0, 0, 0, 0.24);
+	transition: background-color 0.1s;
+}
+
+ms-grouprow .group-header:hover {
+	background-color: var(--color-light);
+}
+
+/* Activity is visible both in the expanded and the collapsed state. */
+ms-grouprow .group-header.playing {
+	background-color: var(--color-green);
+}
+
+ms-grouprow .group-header.playing:hover {
+	background-color: var(--color-greenL);
+}
+
+ms-grouprow .group-header button {
+	flex: 0 0 auto;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	background: none;
+	border: none;
+	padding: 2px;
+	color: var(--color-white);
+	border-radius: 4px;
+	outline: none;
+	cursor: pointer;
+	transition: background-color 0.1s;
+}
+
+ms-grouprow .group-header button i {
+	font-size: 20px;
+	line-height: 1;
+}
+
+ms-grouprow .group-header button:hover {
+	background-color: var(--color-lightL);
+}
+
+ms-grouprow .group-header button:disabled {
+	opacity: 0.4;
+	background: none;
+	cursor: default;
+}
+
+ms-grouprow .group-header .toggle i {
+	font-size: 24px;
+}
+
+ms-grouprow .group-name {
+	flex: 1 1 60px;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	padding: 0 2px;
+}
+
+ms-grouprow .group-mode-badge {
+	flex: 0 0 auto;
+	font-size: 11px;
+	line-height: 1;
+	color: var(--color-grayL);
+	border: 1px solid var(--color-gray);
+	border-radius: 3px;
+	padding: 3px 4px;
+	white-space: nowrap;
+}
+
+ms-grouprow .group-progress {
+	flex: 0 0 auto;
+	min-width: 24px;
+	font-size: 12px;
+	color: var(--color-grayL);
+	text-align: right;
+	white-space: nowrap;
+}
+
+/* The hotkey is the first to give up space in a narrow window. */
+ms-grouprow .group-keys {
+	flex: 0 1 auto;
+	min-width: 0;
+	max-width: 140px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: 11px;
+	color: var(--color-grayL);
+}
+
+/* #endregion */
+
+/* #region Body */
+
+ms-grouprow .group-body {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	margin: 4px 0 4px 24px;
+	min-width: 0;
+}
+
+ms-grouprow .group-body[hidden] {
+	display: none;
+}
+
+ms-grouprow .group-empty {
+	padding: 6px 8px;
+	font-size: 12px;
+	font-style: italic;
+	color: var(--color-grayL);
+}
+
+ms-grouprow .child-row {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	min-width: 0;
+	padding: 2px 6px;
+	border-radius: 4px;
+	background-color: var(--color-normalD);
+	transition: background-color 0.1s, opacity 0.2s;
+}
+
+ms-grouprow .child-row:hover {
+	background-color: var(--color-light);
+}
+
+ms-grouprow .drag-handle {
+	flex: 0 0 auto;
+	display: inline-flex;
+	color: var(--color-grayL);
+	cursor: grab;
+}
+
+ms-grouprow .drag-handle i,
+ms-grouprow .nested-group .group-icon {
+	font-size: 16px;
+}
+
+ms-grouprow .child-row button {
+	flex: 0 0 auto;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	background: none;
+	border: none;
+	padding: 2px;
+	color: var(--color-white);
+	border-radius: 4px;
+	outline: none;
+	transition: background-color 0.1s;
+}
+
+ms-grouprow .child-row button i {
+	font-size: 16px;
+	line-height: 1;
+}
+
+ms-grouprow .child-row button:hover {
+	background-color: var(--color-lightL);
+}
+
+ms-grouprow .child-name {
+	flex: 1 1 30px;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	padding: 0 2px;
+}
+
+ms-grouprow .child-row.playing {
+	background-color: var(--color-green);
+}
+
+ms-grouprow .child-row.playing:hover {
+	background-color: var(--color-greenL);
+}
+
+/* Played entries are dimmed but stay available. */
+ms-grouprow .child-row.played {
+	opacity: 0.55;
+}
+
+/* The active sound stands out even among the played ones. */
+ms-grouprow .child-row.played.playing {
+	opacity: 1;
+}
+
+/* #endregion */
+
+/* #region Inline rename */
+
+ms-grouprow .group-name-input {
+	flex: 1 1 60px;
+	min-width: 0;
+	box-sizing: border-box;
+	font-family: Roboto;
+	font-size: 14px;
+	color: var(--color-white);
+	background-color: var(--color-normalD);
+	border: 1px solid var(--color-darkL);
+	border-radius: 4px;
+	padding: 2px 4px;
+	outline: none;
+	transition: border 0.2s;
+}
+
+ms-grouprow .group-name-input:focus {
+	border: 1px solid var(--color-link);
+}
+
+/* #endregion */
+
+/* #region Drag and drop */
+
+/* The header grabs when the group can be reordered (manual sort mode). */
+ms-grouprow.group-drag-enabled .group-header {
+	cursor: grab;
+}
+
+/* The source of an ongoing drag dims but keeps its place and geometry. */
+ms-grouprow.drag-source,
+ms-grouprow .child-row.drag-source {
+	opacity: 0.45;
+}
+
+/* Appending a playable highlights the header (also collapsed and empty groups). */
+ms-grouprow .group-header.drop-append {
+	background-color: var(--color-lightL);
+	outline: 2px dashed var(--color-link);
+	outline-offset: -2px;
+}
+
+/* Files dragged from disk highlight the whole row. */
+ms-grouprow.file-drop-target .group-header {
+	background-color: var(--color-lightL);
+	outline: 2px solid var(--color-link);
+	outline-offset: -2px;
+}
+
+ms-grouprow .drop-line {
+	flex: 0 0 auto;
+	height: 2px;
+	margin: 0 2px;
+	border-radius: 1px;
+	background-color: var(--color-link);
+}
+
+/* Light ghost for a dragged group or group child. */
+ms-groupdrag-ghost {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	max-width: 280px;
+	padding: 4px 10px;
+	border-radius: 14px;
+	background-color: var(--color-normalL);
+	box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35);
+	font-family: Roboto;
+	font-size: 13px;
+	color: var(--color-white);
+}
+
+ms-groupdrag-ghost i {
+	flex: 0 0 auto;
+	font-size: 16px;
+	line-height: 1;
+	color: var(--color-grayL);
+}
+
+ms-groupdrag-ghost .group-drag-ghost-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+ms-groupdrag-ghost .group-drag-ghost-copy {
+	flex: 0 0 auto;
+	font-size: 10px;
+	font-weight: bold;
+	line-height: 1;
+	color: var(--color-link);
+	border: 1px solid var(--color-link);
+	border-radius: 3px;
+	padding: 2px 3px;
+}
+
+/* #endregion */
+
+/* #region Context menu */
+
+.group-context-menu {
+	position: fixed;
+	z-index: 1;
+	display: flex;
+	flex-direction: column;
+	min-width: 180px;
+	padding: 4px;
+	border-radius: 4px;
+	background-color: var(--color-normalL);
+	box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35);
+	font-family: Roboto;
+	font-size: 13px;
+	color: var(--color-white);
+}
+
+.group-context-menu-item {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	background: none;
+	border: none;
+	padding: 6px 8px;
+	color: var(--color-white);
+	text-align: left;
+	border-radius: 4px;
+	outline: none;
+	cursor: pointer;
+	white-space: nowrap;
+	transition: background-color 0.1s;
+}
+
+.group-context-menu-item i {
+	font-size: 18px;
+	line-height: 1;
+	color: var(--color-grayL);
+}
+
+.group-context-menu-item:hover {
+	background-color: var(--color-lightL);
+}
+
+.group-context-menu-item:focus-visible {
+	outline: 2px solid var(--color-link);
+	outline-offset: -2px;
+}
+
+/* #endregion */
+
+/* #region Keyboard focus */
+
+ms-grouprow .group-header button:focus-visible,
+ms-grouprow .child-row button:focus-visible {
+	outline: 2px solid var(--color-link);
+	outline-offset: -2px;
+}
+
+/* #endregion */

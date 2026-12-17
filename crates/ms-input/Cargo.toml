@@ -1,0 +1,25 @@
+[package]
+license.workspace = true
+name = "ms-input"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+ms-core.workspace = true
+# The ids of the recording sessions and of the push to talk holds, like `randomUUID()` in the fork.
+uuid.workspace = true
+log = "0.4"
+
+[target.'cfg(windows)'.dependencies]
+# The low-level keyboard hook (`WH_KEYBOARD_LL`) and `SendInput` for the push to talk.
+windows = { version = "0.58", features = [
+    "Win32_Foundation",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Threading",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[dev-dependencies]
+serde_json.workspace = true

@@ -1,0 +1,49 @@
+ms-soundboardlist {
+	width: 100%;
+	flex: 1 1 auto;
+	min-height: 0;
+	box-sizing: border-box;
+	display: block;
+	overflow-y: auto;
+}
+
+#sidebar-footer {
+	flex: 0 0 auto;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding: 8px;
+	border-top: 1px solid var(--color-darkL);
+}
+
+.sidebar-footer-button {
+	width: 100%;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	padding: 7px 10px;
+	font-family: Roboto;
+	font-size: 12px;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.4px;
+	cursor: pointer;
+}
+
+.sidebar-footer-button i {
+	font-size: 18px;
+	line-height: 1;
+}
+
+.sidebar-quit-button:hover {
+	background-color: var(--color-red);
+	border-color: var(--color-red);
+}
+
+ms-soundboardlist .dragdummy {
+	display: none;
+	height: 42px;
+	background-color: var(--color-normal);
+	box-shadow: inset 0px 0px 12px 0px rgba(0, 0, 0, 0.3);
+}

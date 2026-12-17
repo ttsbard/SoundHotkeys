@@ -1,0 +1,13 @@
+[package]
+license.workspace = true
+name = "ms-playback"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+fastrand = "2.5"
+ms-core.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

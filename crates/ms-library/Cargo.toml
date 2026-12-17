@@ -1,0 +1,23 @@
+[package]
+license.workspace = true
+name = "ms-library"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+ms-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+notify = "8"
+zip = { version = "4", default-features = false, features = ["deflate"] }
+
+[target.'cfg(windows)'.dependencies]
+# ReplaceFileW: the atomic replacement of an existing file (see persistence.rs). The file
+# identity and the removal by handle of an import's original (see importer.rs).
+windows = { version = "0.58", features = ["Win32_Storage_FileSystem"] }
+
+[dev-dependencies]
+tempfile = "3"

@@ -1,0 +1,100 @@
+//! The commands that ask the system: the native dialogs, the links, and the paths.
+
+use tauri::{AppHandle, Manager, State};
+use tauri_plugin_dialog::{DialogExt, FilePath};
+
+use crate::ipc::CommandError;
+use crate::paths;
+use crate::state::AppState;
+use crate::window;
+
+const REPO_URL: &str = "https://github.com/ttsbard/SoundHotkeys";
+const FEEDBACK_URL: &str = "https://github.com/ttsbard/SoundHotkeys/issues/new";
+
+/// The audio files a dialog offers (`validSoundExts`).
+const AUDIO_EXTENSIONS: [&str; 3] = ["mp3", "wav", "ogg"];
+
+/// The extension of a soundboard package, which a sound dialog offers too: a package is
+/// imported as a soundboard when it is picked.
+const PACKAGE_EXTENSIONS: [&str; 1] = ["mspkg"];
+
+/// Both, as the first filter of the dialog offers them.
+const AUDIO_AND_PACKAGE_EXTENSIONS: [&str; 4] = ["mp3", "wav", "ogg", "mspkg"];
+
+/// The files of a dialog as the window reads them: the paths it picked, in its order.
+fn picked(paths: Option<Vec<FilePath>>) -> Vec<String> {
+    paths
+        .unwrap_or_default()
+        .into_iter()
+        .map(|path| path.to_string())
+        .collect()
+}
+
+/// Lets the user pick sound files, or packages, which become soundboards of their own.
+/// Nothing picked, or cancelled, is an empty list.
+///
+/// A blocking dialog, which is why the command is `async`: it runs on the thread pool of the
+/// runtime and not on the thread of the event loop.
+#[tauri::command]
+pub async fn browse_sounds(handle: AppHandle) -> Vec<String> {
+    let mut dialog = handle
+        .dialog()
+        .file()
+        .add_filter("Audio & packages", &AUDIO_AND_PACKAGE_EXTENSIONS)
+        .add_filter("Audio files", &AUDIO_EXTENSIONS)
+        .add_filter("Packages", &PACKAGE_EXTENSIONS);
+    if let Some(parent) = handle.get_webview_window(window::MAIN) {
+        dialog = dialog.set_parent(&parent);
+    }
+    picked(dialog.blocking_pick_files())
+}
+
+/// Lets the user pick a folder. Nothing picked, or cancelled, is `None`.
+#[tauri::command]
+pub async fn browse_folder(handle: AppHandle) -> Option<String> {
+    let mut dialog = handle.dialog().file();
+    if let Some(parent) = handle.get_webview_window(window::MAIN) {
+        dialog = dialog.set_parent(&parent);
+    }
+    dialog.blocking_pick_folder().map(|path| path.to_string())
+}
+
+/// The name a sound gets from its file: the file name without its extension.
+#[tauri::command]
+pub fn get_name_from_path(path: String) -> String {
+    paths::name_from_path(&path).to_owned()
+}
+
+/// Where imported sounds go when the settings name no folder (`MS.defaultSoundsPath`).
+#[tauri::command]
+pub fn get_default_move_path(state: State<'_, AppState>) -> String {
+    state
+        .0
+        .storage()
+        .default_sounds_dir()
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// A path as the fork read it: the separators of the platform, without `.` on the way. `None`
+/// for a bare file name, which is not a location.
+#[tauri::command]
+pub fn parse_path(path: String) -> Option<String> {
+    paths::parse_path(&path)
+}
+
+/// The repository of the application, in the browser.
+#[tauri::command]
+pub fn open_repo() -> Result<(), CommandError> {
+    open(REPO_URL)
+}
+
+/// Where a problem is reported, in the browser.
+#[tauri::command]
+pub fn open_feedback() -> Result<(), CommandError> {
+    open(FEEDBACK_URL)
+}
+
+fn open(url: &str) -> Result<(), CommandError> {
+    tauri_plugin_opener::open_url(url, None::<&str>).map_err(CommandError::unknown)
+}
