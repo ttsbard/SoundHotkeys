@@ -1,7 +1,10 @@
 /**
  * The state of the recorder while its field sits in a form (`docs/roadmaps/02-recording.md`):
- * what it holds is a draft of the form around it; a recording previews without committing;
- * only one that ends by itself commits, and a cancelled one gives the field what it held.
+ * a recording previews without committing; only one that ends by itself commits, and a
+ * cancelled one gives the field what it held.
+ *
+ * The form here is the settings form, which saves a recording as it commits: so each test
+ * gives the bindings back it started from before the next one opens the form.
  */
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
@@ -36,7 +39,7 @@ const openSettings = async (): Promise<void> => {
 	await settle();
 };
 const closeSettings = async (): Promise<void> => {
-	click(byText<HTMLElement>(`${form} .settings-footer button`, "Close"));
+	click(one(`${form} .settings-back`));
 	await settle();
 };
 
@@ -62,12 +65,35 @@ const escapeKeyUp = (): void => { document.dispatchEvent(new KeyboardEvent("keyu
 
 beforeEach(async () => {
 	vi.restoreAllMocks();
-	// A window of its own, whatever the test before left open.
+	// A window of its own, whatever the test before left open, and the bindings it started
+	// from: what a test before recorded was saved, as the form saves every recording.
 	if (isOpen()) await closeSettings();
+	window.actions.saveSettings({ pttKeys: [29, 47], quickActionKeys: {} });
+	await settle();
 	await openSettings();
 });
 
 describe("a recording", () => {
+	test("when the native hook is available, DOM key events do not hijack the hook result", async () => {
+		const recorder = ptt();
+		const recorded = vi.fn();
+		recorder.onRecorded.addHandler(recorded);
+		await startSession(recorder, "native", true);
+		app.clearHistory();
+
+		for (const type of ["keydown", "keyup"]) {
+			for (const code of ["ShiftLeft", "KeyL"]) {
+				document.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true }));
+			}
+		}
+		expect(recorder.isRecording).toBe(true);
+		reportRecording("native", [30], "completed");
+		expect(recorder.keys).toEqual([30]);
+		expect(recorded).toHaveBeenCalledTimes(1);
+		expect(app.callsTo("stopKeyRecordingSession")).toEqual([]);
+		recorder.onRecorded.removeHandler(recorded);
+	});
+
 	test("an empty field offers Assign, previews what it hears, and takes the combination in when it is over", async () => {
 		const recorder = recorders()[0]!;
 		const recorded = vi.fn();
@@ -191,18 +217,21 @@ describe("a recording", () => {
 		expect(KeyRecorder.hasActiveRecorder).toBe(false);
 	});
 
-	test("a recording that ends by itself is still a draft: closing the form without saving keeps the saved binding", async () => {
+	test("a recording that ends by itself is saved at once: the form opened again shows the binding it recorded", async () => {
+		app.clearHistory();
 		await startSession(ptt(), "session");
 		reportRecording("session", [91, 107], "completed");
 		await settle();
 		expect(ptt().keys).toEqual([91, 107]);
-		expect(app.callsTo("saveSettings")).toHaveLength(0);
+		// Saved as the recording ended, with nothing else asked of the user.
+		expect(app.callsTo("saveSettings")).toEqual([[{ pttKeys: [91, 107] }]]);
+		expect(app.savedSettings().pttKeys).toEqual([91, 107]);
 
-		// The form is closed without a save: it opens with the binding it was saved with.
+		// Closed and opened again: the binding is the one it recorded.
 		await closeSettings();
 		await openSettings();
-		expect(ptt().keys).toEqual([29, 47]);
-		expect(keysOf(ptt())).toEqual(["Ctrl", "V"]);
+		expect(ptt().keys).toEqual([91, 107]);
+		expect(keysOf(ptt())).toEqual(["F13", "F24"]);
 	});
 });
 

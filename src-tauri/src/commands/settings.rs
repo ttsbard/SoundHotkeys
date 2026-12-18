@@ -1,16 +1,18 @@
 //! The commands over the settings: what the window reads, and the drafts it saves.
 
-use ms_core::models::{ActionName, SettingsData};
+use ms_core::models::{ActionName, SettingsData, MAX_ZOOM, MIN_ZOOM};
 use serde_json::{Map, Value};
 use tauri::State;
 
+use crate::autostart;
 use crate::commands::on_core_result;
 use crate::ipc::CommandError;
 use crate::state::{App, AppState, Core};
 
 impl Core {
-    /// `saveSettings`: the draft of the window over the settings as they are, saved whole.
-    /// What the draft leaves out is as it was. Resolves once the settings are written; a
+    /// `saveSettings`: a draft of the window over the settings as they are. What the draft
+    /// names replaces what was saved, a field of it as a whole — the map of the quick actions
+    /// included; what it leaves out is as it was. Resolves once the settings are written; a
     /// rejection means nothing was saved, and the settings are as they were.
     pub fn save_settings(&mut self, draft: Map<String, Value>) -> Result<(), CommandError> {
         check_draft(&draft)?;
@@ -34,10 +36,14 @@ fn check_draft(draft: &Map<String, Value>) -> Result<(), CommandError> {
             "showSoundDragTutorial"
             | "processKeysOnRelease"
             | "windowIsMaximized"
-            | "minimizeToTaskbar" => ("a flag", value.is_boolean()),
+            | "minimizeToTaskbar"
+            | "startOnWindowsLogin"
+            | "startMinimizedToTray" => ("a flag", value.is_boolean()),
+            // `minimize`, the third answer a version before this one gave a close, is read from
+            // a profile as the two flags; the window sends those.
             "closeAction" => (
-                "one of tray, minimize, exit",
-                matches!(value.as_str(), Some("tray" | "minimize" | "exit")),
+                "one of tray, exit",
+                matches!(value.as_str(), Some("tray" | "exit")),
             ),
             "mainDevice" | "secondaryDevice" | "soundsLocation" | "selectedSoundboardUuid" => {
                 ("a text", value.is_string())
@@ -52,6 +58,12 @@ fn check_draft(draft: &Map<String, Value>) -> Result<(), CommandError> {
                 value
                     .as_f64()
                     .is_some_and(|volume| (0.0..=1.0).contains(&volume)),
+            ),
+            "zoomFactor" => (
+                "a zoom between 0.2 and 2",
+                value
+                    .as_f64()
+                    .is_some_and(|zoom| (MIN_ZOOM..=MAX_ZOOM).contains(&zoom)),
             ),
             "selectedSoundboard" | "latestLogViewed" => ("a count", value.as_u64().is_some()),
             "pttKeys" => ("a list of keys", is_keycodes(value)),
@@ -101,12 +113,65 @@ pub fn get_settings(state: State<'_, AppState>) -> SettingsData {
     state.0.settings()
 }
 
+/// What the draft asks of the entry of the Windows autostart ([`autostart`]): nothing, or
+/// which of the two states it is to be brought to. Nothing, when the draft does not name the
+/// setting, or names the one that is already so; the registry is written for a change alone.
+fn autostart_change(current: bool, draft: Option<bool>) -> Option<bool> {
+    match draft {
+        Some(wanted) if wanted != current => Some(wanted),
+        _ => None,
+    }
+}
+
+/// The command `save_settings`: a draft of the window over the settings as they are. What the
+/// entry of the autostart is to become goes first, so that a registry that refuses is told
+/// before anything of the settings is saved; the write of the settings refusing afterwards
+/// takes the registry back.
 #[tauri::command]
 pub async fn save_settings(
     state: State<'_, AppState>,
     settings: Map<String, Value>,
 ) -> Result<(), CommandError> {
-    on_core_result(&state.0, move |core| core.save_settings(settings)).await
+    let wanted = autostart_change(
+        state.0.settings().start_on_windows_login,
+        settings.get("startOnWindowsLogin").and_then(Value::as_bool),
+    );
+    let take_back = match wanted {
+        None => None,
+        Some(true) => {
+            autostart::enable().map_err(|error| CommandError::unknown(autostart_failed(&error)))?;
+            Some(false)
+        }
+        Some(false) => {
+            autostart::disable()
+                .map_err(|error| CommandError::unknown(autostart_failed(&error)))?;
+            Some(true)
+        }
+    };
+    match on_core_result(&state.0, move |core| core.save_settings(settings)).await {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            // The settings are as they were; the registry is to be. What it was told to
+            // become, the other way takes back, as well as it can — and the failure of that
+            // is in the log, the refusal being told already.
+            if let Some(wanted) = take_back {
+                let outcome = if wanted {
+                    autostart::enable()
+                } else {
+                    autostart::disable()
+                };
+                if let Err(revert_error) = outcome {
+                    log::error!("The autostart entry could not be taken back: {revert_error}");
+                }
+            }
+            Err(error)
+        }
+    }
+}
+
+/// What the user is told when the registry refused what the settings asked of it.
+fn autostart_failed(error: &str) -> String {
+    format!("Windows autostart could not be changed: {error}")
 }
 
 /// Sets the main device, or its volume, or both; what is left out is as it was.
@@ -148,4 +213,22 @@ pub async fn execute_quick_action(
     name: ActionName,
 ) -> Result<(), CommandError> {
     on_core_result(&state.0, move |core| core.run_quick_action(name, false)).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::autostart_change;
+
+    #[test]
+    fn the_autostart_is_touched_for_a_change_alone() {
+        // Nothing asked: nothing to write, whatever is so.
+        assert_eq!(autostart_change(false, None), None);
+        assert_eq!(autostart_change(true, None), None);
+        // What is asked and already so: nothing to write.
+        assert_eq!(autostart_change(true, Some(true)), None);
+        assert_eq!(autostart_change(false, Some(false)), None);
+        // A change: the state it is to be brought to.
+        assert_eq!(autostart_change(false, Some(true)), Some(true));
+        assert_eq!(autostart_change(true, Some(false)), Some(false));
+    }
 }

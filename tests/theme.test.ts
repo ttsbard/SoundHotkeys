@@ -1,14 +1,18 @@
 /**
  * The two themes (`05-ui.md` §6).
  *
- * What the window does with a theme is tested in `boot.test.ts` (applied at startup) and
- * `settings.test.ts` (previewed, reverted, followed). What is tested here is the palette
- * itself: jsdom does not resolve `var()` into a computed color, so the stylesheets are read
- * as text (`tests/nodeFs.d.ts`) and the rules are looked at directly.
+ * What the window does with a theme is tested in `boot.test.ts` (applied at startup) and in
+ * `settings.test.ts` and `settingsTheme.test.ts` (picked, followed, put back). What is tested
+ * here is the list that shows it, wherever the list is when it is filled or selected, and the
+ * palette itself: jsdom does not resolve `var()` into a computed color, so the stylesheets are
+ * read as text (`tests/nodeFs.d.ts`) and the rules are looked at directly.
  */
 
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
+import { themes, type Theme } from "../src/shared/models/dataInterfaces";
+import { Dropdown } from "../src/renderer/elements";
+import { DropDownItem } from "../src/renderer/elements/dropdown";
 
 const read = (file: string): string => readFileSync(`src/res/css/${file}`, "utf8");
 const varsCss = read("vars.css");
@@ -62,5 +66,108 @@ describe("what sits on an accent keeps its color in both themes", () => {
 		expect(ruleOf(read("main.css"), "@keyframes shine")).toContain("var(--color-sheen)");
 		// The text of the dialogs follows the palette in the light theme.
 		expect(read("Modal.css")).toContain(':root[data-theme="light"] .modal-window');
+	});
+});
+
+/**
+ * The list of the themes, as the settings form builds it (`fillThemes`): the two themes, said
+ * in the language of the interface.
+ */
+const words: Record<Theme, { en: string, ru: string }> = {
+	dark: { en: "Dark", ru: "Тёмная" },
+	light: { en: "Light", ru: "Светлая" },
+};
+const themeItems = (language: "en" | "ru"): DropDownItem[] =>
+	themes.map(theme => new DropDownItem(words[theme][language], theme));
+function themeList(): Dropdown {
+	const dropdown = new Dropdown();
+	dropdown.addItems(...themeItems("en"));
+	return dropdown;
+}
+
+/** What a list shows, read from its DOM: what the closed list says, the items highlighted in
+ * it, and what each item says. */
+function shownBy(dropdown: Dropdown): { text: string | undefined, highlighted: string[], items: string[] } {
+	return {
+		text: dropdown.querySelector(".dropdown-text")?.textContent,
+		highlighted: [...dropdown.querySelectorAll<DropDownItem>("ms-dropdownitem.selected")].map(item => item.value as string),
+		items: [...dropdown.querySelectorAll("ms-dropdownitem")].map(item => item.textContent ?? ""),
+	};
+}
+
+describe("the list of the themes, wherever it is when it is filled or selected", () => {
+	test("says a selection made before it was ever in the document once it is", () => {
+		// The way a form builds its lists: into a part of it that is not in the document yet.
+		const host = document.createElement("div");
+		const dropdown = themeList();
+		host.append(dropdown);
+		dropdown.selectItemWithValue("light");
+		expect(dropdown.selectedItem?.value).toBe("light");
+
+		document.body.append(host);
+		expect(shownBy(dropdown)).toEqual({ text: "Light", highlighted: ["light"], items: ["Dark", "Light"] });
+		host.remove();
+	});
+
+	test("selected again while it is out of the document says so there, and once it is back", () => {
+		const dropdown = new Dropdown();
+		document.body.append(dropdown);
+		dropdown.addItems(...themeItems("en"));
+		dropdown.selectItemWithValue("dark");
+		expect(shownBy(dropdown).text).toBe("Dark");
+
+		dropdown.remove();
+		dropdown.selectItemWithValue("light");
+		// Out of the document, the closed list says what is selected all the same: the value
+		// and the highlight moved, and the text moved with them.
+		expect(shownBy(dropdown)).toEqual({ text: "Light", highlighted: ["light"], items: ["Dark", "Light"] });
+
+		document.body.append(dropdown);
+		// Back in the document, nothing is unsaid and nothing is said twice.
+		expect(shownBy(dropdown)).toEqual({ text: "Light", highlighted: ["light"], items: ["Dark", "Light"] });
+		dropdown.remove();
+	});
+
+	test("rebuilt in another language while it is out of the document says the choice in it", () => {
+		const dropdown = new Dropdown();
+		document.body.append(dropdown);
+		dropdown.addItems(...themeItems("en"));
+		dropdown.selectItemWithValue("light");
+		dropdown.remove();
+		// What the form does over a change of language (`updateTexts`), for a form that is not
+		// in the document at that moment: the choice is kept, said in the new language.
+		dropdown.clearItems();
+		dropdown.addItems(...themeItems("ru"));
+		dropdown.selectItemWithValue("light");
+
+		document.body.append(dropdown);
+		expect(shownBy(dropdown)).toEqual({ text: "Светлая", highlighted: ["light"], items: ["Тёмная", "Светлая"] });
+		dropdown.remove();
+	});
+
+	test("emptied while it is out of the document asks to select, and nothing is highlighted", () => {
+		const dropdown = new Dropdown();
+		document.body.append(dropdown);
+		dropdown.addItems(...themeItems("en"));
+		dropdown.selectItemWithValue("dark");
+		dropdown.remove();
+		expect(() => dropdown.clearItems()).not.toThrow();
+		expect(dropdown.selectedItem).toBeNull();
+
+		document.body.append(dropdown);
+		expect(shownBy(dropdown)).toEqual({ text: "Select…", highlighted: [], items: [] });
+		dropdown.remove();
+	});
+
+	test("emptied before it was ever in the document does not throw, and asks to select once it is", () => {
+		// Nothing is built yet: there is no text to write to.
+		const dropdown = themeList();
+		dropdown.selectItemWithValue("dark");
+		expect(() => dropdown.clearItems()).not.toThrow();
+		expect(dropdown.selectedItem).toBeNull();
+
+		document.body.append(dropdown);
+		expect(shownBy(dropdown)).toEqual({ text: "Select…", highlighted: [], items: [] });
+		dropdown.remove();
 	});
 });

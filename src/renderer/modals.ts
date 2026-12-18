@@ -11,6 +11,7 @@ import MultiSoundModal from "./modals/multiSoundModal";
 import NewsModal from "./modals/newsModal";
 import SoundboardModal from "./modals/soundboardModal";
 import SoundModal from "./modals/soundModal";
+import { registerErrorModal } from "./util/errorModal";
 
 export {
 	Modal,
@@ -36,3 +37,7 @@ customElements.define("ms-hotkeyconflictmodal", HotkeyConflictModal);
 customElements.define("ms-soundboardmodal", SoundboardModal);
 customElements.define("ms-multisoundmodal", MultiSoundModal);
 customElements.define("ms-moveplayablemodal", MovePlayableModal);
+
+registerErrorModal((title, text) => {
+	void new MessageModal(title, text, true).open();
+});

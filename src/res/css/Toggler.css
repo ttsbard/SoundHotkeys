@@ -7,8 +7,15 @@ ms-toggler {
     font-size: initial;
 }
 
-ms-toggler:hover .toggler-box:not(.toggled) {
+ms-toggler:not(.disabled):hover .toggler-box:not(.toggled) {
     background-color: var(--color-normal);
+}
+
+/* Cannot be switched by a click: dimmed, and with no highlight of the pointer. What it is on
+   or off is still shown — that is what is saved. */
+ms-toggler.disabled {
+    cursor: default;
+    opacity: 0.5;
 }
 
 ms-toggler ms-infoballoon {

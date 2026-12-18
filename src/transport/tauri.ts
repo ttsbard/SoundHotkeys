@@ -26,7 +26,6 @@ export interface DragDropPayload {
 export interface TauriWindowLike {
 	minimize(): Promise<void>;
 	toggleMaximize(): Promise<void>;
-	close(): Promise<void>;
 	startDragging(): Promise<void>;
 	isMaximized(): Promise<boolean>;
 	onResized(handler: () => void): Promise<() => void>;
@@ -70,7 +69,9 @@ export class TauriTransport implements Transport {
 	private readonly dropBridge = new NativeDropBridge();
 	private lastMaximized: boolean | null = null;
 	/** The zoom factor the webview was last set to. A webview starts at 100%, and Tauri has
-	 * no way to read the factor back: the transport keeps the one it set. */
+	 * no way to read the factor back: the transport keeps the one it set — or, until one is,
+	 * the one the window was made with (`window.rs` sets it before the page loads), which the
+	 * first content says with the settings. */
 	private zoomFactor = 1;
 
 	constructor(private readonly api: TauriApi) {
@@ -78,7 +79,6 @@ export class TauriTransport implements Transport {
 			...createCommandActions(api.invoke),
 			minimize: () => { void api.getWindow().minimize(); },
 			toggleMaximizedState: () => { void api.getWindow().toggleMaximize(); },
-			close: () => { void api.getWindow().close(); },
 			startWindowDrag: () => { void api.getWindow().startDragging(); },
 			zoomIncrement: value => { void this.changeZoom(current => limitZoom(current + value)); },
 			zoomSet: value => { void this.changeZoom(() => limitZoom(value)); },
@@ -114,6 +114,9 @@ export class TauriTransport implements Transport {
 	async getInitialContent(): Promise<IInitialContent> {
 		const content = await withRetry(() => this.api.invoke(bootstrapCommands.getInitialContent));
 		if (!isInitialContent(content)) throw new Error("The backend returned an invalid initial content.");
+		// The window was made with the zoom that is saved: the shortcuts step on from it.
+		const zoomFactor = content.settings.zoomFactor;
+		if (zoomFactor !== undefined) this.zoomFactor = limitZoom(zoomFactor);
 		return content;
 	}
 

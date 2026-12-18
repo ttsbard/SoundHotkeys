@@ -264,7 +264,7 @@ pub(crate) type KeyListener = Box<dyn FnMut(RawKey) + Send>;
 
 /// The `WH_KEYBOARD_LL` hook, where there is one.
 #[cfg(target_os = "windows")]
-mod platform;
+pub(crate) mod platform;
 /// No hook where there is no Win32: the keys never arrive, so the logic around the hook builds
 /// and is tested on any host.
 #[cfg(not(target_os = "windows"))]

@@ -6,7 +6,9 @@
  * the conflicts when a recording ends, and let the user keep both bindings, reassign the ones
  * that are taken, or give the recording up. Nothing outside the form changes until the form
  * saves: the bindings a "Reassign" named are held by the form as pending reassignments, and
- * are cleared only once the form's own save has gone through.
+ * are cleared only once the form's own save has gone through. The settings form has no save
+ * apart from its changes, each written as it is made (`settingsQueue.ts`): there they are
+ * cleared once the write that took the recording in has gone through.
  */
 
 import { t } from "../../i18n";

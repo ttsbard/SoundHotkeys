@@ -43,6 +43,8 @@ pub mod command {
     pub const FLAG_CHANGELOG_VIEWED: &str = "flag_changelog_viewed";
     pub const INSTALL_UPDATE: &str = "install_update";
     pub const QUIT_APP: &str = "quit_app";
+    /// The "×" of the title bar, by the setting `closeAction`.
+    pub const CLOSE_MAIN_WINDOW: &str = "close_main_window";
     pub const CHECK_UPDATE: &str = "check_update";
     pub const SET_MAIN_DEVICE: &str = "set_main_device";
     pub const SET_SECONDARY_DEVICE: &str = "set_secondary_device";
@@ -65,6 +67,8 @@ pub mod command {
     pub const SET_TEXT_INPUT_ACTIVE: &str = "set_text_input_active";
     pub const GET_NEWS_HTML: &str = "get_news_html";
     pub const GET_VERSION: &str = "get_version";
+    /// The window handed over what it still held, as `flushRequested` asked it to.
+    pub const FLUSH_COMPLETED: &str = "flush_completed";
     pub const PLAY: &str = "play";
     pub const STOP: &str = "stop";
     pub const STOP_ALL: &str = "stop_all";
@@ -111,6 +115,7 @@ pub const COMMANDS: &[&str] = &[
     command::FLAG_CHANGELOG_VIEWED,
     command::INSTALL_UPDATE,
     command::QUIT_APP,
+    command::CLOSE_MAIN_WINDOW,
     command::CHECK_UPDATE,
     command::SET_MAIN_DEVICE,
     command::SET_SECONDARY_DEVICE,
@@ -133,6 +138,7 @@ pub const COMMANDS: &[&str] = &[
     command::SET_TEXT_INPUT_ACTIVE,
     command::GET_NEWS_HTML,
     command::GET_VERSION,
+    command::FLUSH_COMPLETED,
     command::PLAY,
     command::STOP,
     command::STOP_ALL,
@@ -144,7 +150,8 @@ pub const COMMANDS: &[&str] = &[
 /// The events the backend emits (`backendEvents`): the ones the window listens for. The three
 /// events of the window itself (`windowStateChanged`, `windowFocusChanged`,
 /// `zoomFactorChanged`) are raised by its transport from the Tauri window API, and are not
-/// here.
+/// here. `flushRequested` is the one the backend sends the window directly, from the thread of
+/// the event loop, and not through the channel of the core.
 pub const BACKEND_EVENTS: &[&str] = &[
     "keybindsStateChanged",
     "overlapSoundsStateChanged",
@@ -161,6 +168,7 @@ pub const BACKEND_EVENTS: &[&str] = &[
     "containerSorted",
     "keyRecordingProgress",
     "currentSoundboardChanged",
+    "flushRequested",
     "play",
     "stop",
     "playing",

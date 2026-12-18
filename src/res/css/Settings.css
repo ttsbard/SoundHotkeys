@@ -97,8 +97,9 @@ ms-settings .settings-section-title {
 	color: var(--color-grayL);
 }
 
-/* The labels and the buttons are built with the helpers of the dialogs, which style them
-   inside a modal only: the same look, here, each label on a line of its own. */
+/* The labels are built with the helpers of the dialogs, which style them inside a modal only:
+   the same look, here, each label on a line of its own. Nothing is saved from a button: every
+   change is saved as it is made. */
 ms-settings .modal-label {
 	color: var(--color-white);
 	font-size: 11px;
@@ -118,41 +119,46 @@ ms-settings .settings-hint kbd {
 	margin-right: 2px;
 }
 
-ms-settings .settings-footer {
-	flex: 0 0 auto;
+/* The two flags of a close: the second says what becomes of the window when the first is on,
+   and sits under it, closer to it than the rows of the section are to each other. */
+ms-settings .settings-close {
+	display: grid;
+	row-gap: 4px;
+}
+
+ms-settings .settings-close ms-toggler + ms-toggler {
+	padding-left: 20px;
+}
+
+/* Said at the head of the section of the devices when they could not be listed, with the way
+   to ask again. */
+ms-settings .settings-notice {
 	display: flex;
-	justify-content: flex-end;
-	gap: 8px;
-	padding: 16px;
-	background-color: var(--color-normalL);
-}
-
-ms-settings .settings-footer button {
-	border: none;
-	padding: 8px 16px;
-	border-radius: 4px;
+	align-items: center;
+	gap: 12px;
+	padding: 6px 8px 6px 10px;
+	border-left: 3px solid var(--color-red-light);
+	background-color: var(--color-red);
 	color: var(--color-white);
-	background-color: transparent;
+	font-size: 12px;
+	line-height: 1.5;
+}
+
+/* The rule above would show it all the same: the notice is hidden by the attribute alone. */
+ms-settings .settings-notice[hidden] {
+	display: none;
+}
+
+ms-settings .settings-notice span {
+	flex: 1 1 auto;
+}
+
+ms-settings .settings-notice button {
+	flex: 0 0 auto;
+	padding: 4px 12px;
 	font-family: Roboto;
-	font-size: 13px;
+	font-size: 12px;
 	text-transform: uppercase;
-}
-
-ms-settings .settings-footer button:hover:not(:disabled) {
-	background-color: var(--color-light);
-}
-
-ms-settings .settings-footer button:focus {
-	outline: none;
-}
-
-ms-settings .settings-footer button:active:not(:disabled) {
-	background-color: var(--color-lightL);
-}
-
-ms-settings .settings-footer button:disabled {
-	color: var(--color-grayL);
-	cursor: default;
 }
 
 /* #endregion */

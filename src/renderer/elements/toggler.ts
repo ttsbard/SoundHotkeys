@@ -4,6 +4,7 @@ import { InfoBalloon } from "../elements";
 
 export default class Toggler extends HTMLElement {
 	private _isOn = false;
+	private _disabled = false;
 	private labelText = "";
 	private containerElement!: HTMLDivElement;
 	private pointerElement!: HTMLDivElement;
@@ -16,6 +17,18 @@ export default class Toggler extends HTMLElement {
 	constructor(label: string, private infoElement?: InfoBalloon) {
 		super();
 		this.labelText = label;
+	}
+
+	/** A toggler that cannot be switched by a click, and looks it. Whether it is on is kept, and
+	 * said: the value it stands for is still what is saved. */
+	get disabled(): boolean {
+		return this._disabled;
+	}
+
+	set disabled(value: boolean) {
+		this._disabled = value;
+		if (!this.isConnected) return;
+		this.classList.toggle("disabled", value);
 	}
 
 	protected connectedCallback(): void {
@@ -31,6 +44,7 @@ export default class Toggler extends HTMLElement {
 			this.pointerElement.classList.add("toggled");
 			this.containerElement.classList.add("toggled");
 		}
+		if (this._disabled) this.classList.add("disabled");
 
 		div.append(content);
 
@@ -41,7 +55,7 @@ export default class Toggler extends HTMLElement {
 		this.append(div, label);
 		if (this.infoElement) this.append(this.infoElement);
 		this.onclick = (): void => {
-			this.toggle();
+			if (!this.disabled) this.toggle();
 		};
 
 		// Built in markup, the `text` attribute holds the key of a message; a toggler built

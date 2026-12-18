@@ -19,16 +19,32 @@ use crate::state::AppState;
 pub fn start_key_recording_session(
     state: State<'_, AppState>,
 ) -> Result<KeyRecordingSession, CommandError> {
-    state
+    let result = state
         .0
         .input()
         .start_recording()
-        .map_err(CommandError::from)
+        .map_err(CommandError::from);
+    let hook_counters = ms_input::Win32Input::debug_counters();
+    match &result {
+        Ok(session) => log::info!(
+            "key recording session started: id={} hook_available={} hook_counters={hook_counters:?}",
+            session.session_id,
+            session.hook_available
+        ),
+        Err(err) => log::warn!(
+            "key recording session failed to start: {err}; hook_counters={hook_counters:?}"
+        ),
+    }
+    result
 }
 
 /// Ends a key recording session, which reports itself as given up (`cancelled`).
 #[tauri::command]
 pub fn stop_key_recording_session(state: State<'_, AppState>, session_id: String) {
+    let hook_counters = ms_input::Win32Input::debug_counters();
+    log::info!(
+        "key recording session stop requested: id={session_id} hook_counters={hook_counters:?}"
+    );
     state.0.input().stop_recording(&session_id);
 }
 

@@ -38,18 +38,23 @@ const hotkeyLabels = (): Array<string | undefined> => all("ms-soundlist ms-sound
 	.map(item => nth(".root span", 1, item).textContent);
 const instances = (): string[] => MSR.instance.playback.following.map(instance => instance.instanceId);
 
-/** Saves a language from the settings form, as the user does: the button says `save` in the
- * language the interface has at the time. */
-async function saveLanguage(option: string, save: string): Promise<void> {
+/** Picks a language in the settings form, as the user does: the pick is saved on its own, and
+ * the form stays where it is. */
+async function pickLanguage(option: string): Promise<void> {
 	if (!isOpen()) {
 		click(one(settingsButton));
 		await settle();
 	}
 	choose(one(`${form} ms-dropdown`), option);
-	click(button(one(`${form} .settings-footer`), save));
+	await settle();
+}
+
+/** Leaves the settings, as Back or Escape does. */
+const leaveSettings = async (): Promise<void> => {
+	click(one(`${form} .settings-back`));
 	await settle();
 	expect(isOpen()).toBe(false);
-}
+};
 
 /** Lets a closed dialog finish closing. */
 const gone = (): Promise<void> => new Promise<void>(resolve => setTimeout(resolve, 350));
@@ -102,12 +107,14 @@ describe("the language of the interface", () => {
 		languageChanged.addHandler(translations);
 		const dictionary = vi.spyOn(app, "getLocalization");
 
-		await saveLanguage("Русский", "Save");
+		await pickLanguage("Русский");
+		await leaveSettings();
 
 		// Saved, and asked of the backend for its dictionary of the language.
 		expect(app.savedSettings().locale).toBe("ru");
 		expect(dictionary).toHaveBeenCalledTimes(1);
-		expect(app.callsTo("saveSettings")[0]![0]).toMatchObject({ locale: "ru" });
+		// The pick alone was written.
+		expect(app.callsTo("saveSettings")[0]![0]).toEqual({ locale: "ru" });
 		expect(document.documentElement.lang).toBe("ru");
 		// The window was not reloaded: the same elements, the same subscriptions, the same copy.
 		expect(one("ms-soundlist")).toBe(before.list);
@@ -165,11 +172,12 @@ describe("the language of the interface", () => {
 		const seekbar = one("ms-seekbar");
 		const playing = instances();
 
-		await saveLanguage("English", "Сохранить");
+		await pickLanguage("English");
+		await leaveSettings();
 
 		expect(document.documentElement.lang).toBe("en");
 		expect(app.savedSettings().locale).toBe("en");
-		expect(app.callsTo("saveSettings")[1]![0]).toMatchObject({ locale: "en" });
+		expect(app.callsTo("saveSettings")[1]![0]).toEqual({ locale: "en" });
 		expect(rowOf("Reactions")).toBe(reactions);
 		expect(one("ms-seekbar")).toBe(seekbar);
 		expect(instances()).toEqual(playing);
@@ -184,15 +192,15 @@ describe("the language of the interface", () => {
 		expect(childRow(reactions, "r1").querySelector("button.child-play")?.getAttribute("aria-label")).toBe("Play");
 		expect(one<HTMLInputElement>("#soundlist-searchbox").placeholder).toBe("Search…");
 
-		// The settings form says the new language the next time it opens.
+		// The settings form says the new language, now that it is open and the next time.
 		click(one(settingsButton));
 		await settle();
 		expect(textOf(`${form} .settings-header h1`)).toBe("Settings");
 		expect(textOf(`${form} .settings-back span`)).toBe("Back to the soundboard");
 		expect(all(`${form} .settings-section-title`).map(title => title.textContent)[0]).toBe("Language and theme");
-		expect(textOf(`${form} .settings-footer button:last-child`)).toBe("Save");
-		click(button(one(`${form} .settings-footer`), "Close"));
-		await settle();
+		// Opening it to look is no change: nothing more was written.
+		expect(app.callsTo("saveSettings")).toHaveLength(2);
+		await leaveSettings();
 	});
 
 	test("follows the language saved anywhere else, and only when it changed", async () => {
@@ -222,7 +230,8 @@ describe("the language of the interface", () => {
 
 describe("Russian where it counts", () => {
 	test("counts the entries of a group in the question about deleting it", async () => {
-		await saveLanguage("Русский", "Save");
+		await pickLanguage("Русский");
+		await leaveSettings();
 		const reactions = rowOf("Reactions");
 
 		// The menu of the group speaks Russian too.

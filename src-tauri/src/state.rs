@@ -9,9 +9,10 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::sync::{Arc, Condvar, Mutex, PoisonError, RwLock};
+use std::time::Duration;
 
 use ms_core::models::{
     ActionName, GroupData, KeyRecordingArgs, KeyRecordingSession, PlayableNode, PlaybackStateData,
@@ -51,12 +52,23 @@ pub struct App {
     unloading: AtomicBool,
     /// The window was asked for while it was being unloaded.
     reopen: AtomicBool,
-    /// The minimize going on is the one a close asked for: it stays on the taskbar whatever
-    /// the settings say of minimizing, until the window is back.
-    taskbar_minimize: AtomicBool,
+    /// The main window left for the tray, and the exit the runtime asks for when its last
+    /// window is destroyed did not come yet. Said where that is still known — when the window
+    /// is gone — since [`App::is_unloading`] says nothing any more by then.
+    tray_exit: AtomicBool,
+    /// The main window is being made, so that a second ask for it while that goes on does not
+    /// make another one.
+    creating: AtomicBool,
     /// The files of the profile could not all be copied before the migration saw them: none of
     /// them is saved, so that what is on disk stays as the fork left it.
     backup_blocked: bool,
+    /// The requests made of the window to hand over what it still holds
+    /// ([`App::request_handover`]): the last number handed out.
+    handover_requests: AtomicU64,
+    /// The request the window answered last ([`App::handed_over`]), and what wakes the ones
+    /// who wait for an answer.
+    handed_over: Mutex<u64>,
+    handover_done: Condvar,
 }
 
 impl App {
@@ -78,8 +90,12 @@ impl App {
             shutting_down: AtomicBool::new(false),
             unloading: AtomicBool::new(false),
             reopen: AtomicBool::new(false),
-            taskbar_minimize: AtomicBool::new(false),
+            tray_exit: AtomicBool::new(false),
+            creating: AtomicBool::new(false),
             backup_blocked,
+            handover_requests: AtomicU64::new(0),
+            handed_over: Mutex::new(0),
+            handover_done: Condvar::new(),
         })
     }
 
@@ -199,20 +215,60 @@ impl App {
         self.reopen.swap(false, Ordering::SeqCst)
     }
 
-    /// Says the minimize under way is the one a close asked for.
-    pub fn begin_taskbar_minimize(&self) {
-        self.taskbar_minimize.store(true, Ordering::SeqCst);
+    /// The main window is gone to the tray: the exit the runtime asks for next, for its last
+    /// window being destroyed, is that leaving.
+    pub fn expect_tray_exit(&self) {
+        self.tray_exit.store(true, Ordering::SeqCst);
     }
 
-    /// Whether the minimize going on is the one a close asked for. It stays said until the
-    /// window is seen again: one minimize can report itself more than once.
-    pub fn is_taskbar_minimize(&self) -> bool {
-        self.taskbar_minimize.load(Ordering::SeqCst)
+    /// Whether the exit asked for is the window's leaving for the tray. `true` once: the ask
+    /// that comes after is one to end the application on.
+    pub fn take_tray_exit(&self) -> bool {
+        self.tray_exit.swap(false, Ordering::SeqCst)
     }
 
-    /// The window is back from its minimize.
-    pub fn end_taskbar_minimize(&self) {
-        self.taskbar_minimize.store(false, Ordering::SeqCst);
+    /// Says the main window is being made; `false` when it already is, and the one asking is
+    /// to wait for it instead.
+    pub fn begin_create(&self) -> bool {
+        !self.creating.swap(true, Ordering::SeqCst)
+    }
+
+    /// The main window was made, or could not be: another ask for it makes one again.
+    pub fn end_create(&self) {
+        self.creating.store(false, Ordering::SeqCst);
+    }
+
+    /// Numbers a request to the window to hand over what it still holds before it goes away
+    /// (`window::flush`): the request goes out under its number, and the window answers with
+    /// the same.
+    pub fn request_handover(&self) -> u64 {
+        self.handover_requests.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    /// The window handed over what it held, as `request` asked of it (`flush_completed`).
+    pub fn handed_over(&self, request: u64) {
+        {
+            let mut answered = self
+                .handed_over
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            *answered = (*answered).max(request);
+        }
+        self.handover_done.notify_all();
+    }
+
+    /// Waits until the window answered `request`, for at most `timeout`. `false` when it did
+    /// not in time: a window that has nothing to answer with is not waited for for good.
+    pub fn wait_for_handover(&self, request: u64, timeout: Duration) -> bool {
+        let answered = self
+            .handed_over
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let (answered, _) = self
+            .handover_done
+            .wait_timeout_while(answered, timeout, |answered| *answered < request)
+            .unwrap_or_else(PoisonError::into_inner);
+        *answered >= request
     }
 }
 
@@ -284,6 +340,7 @@ pub(crate) fn undo_change(
         window_is_maximized,
         locale,
         theme,
+        zoom_factor,
     );
     // The quick actions go by key: only the ones this change moved are put back, and what a
     // hotkey toggled for another action meanwhile stays.

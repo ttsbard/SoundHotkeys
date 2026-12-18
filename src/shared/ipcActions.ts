@@ -89,6 +89,9 @@ class ConcreteActions {
 
 	getNewsHtml: (() => Promise<string>) | null = null;
 	getVersion: (() => Promise<string>) | null = null;
+	/** Says the window handed over what it still held that was not saved, as `flushRequested`
+	 * asked under this number: it may go away now. */
+	flushCompleted: ((request: number) => void) | null = null;
 
 	// Audio
 	/** Starts a playable; the copies it launches come back as `play` events. */

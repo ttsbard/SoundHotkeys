@@ -512,26 +512,46 @@ pub struct GroupProgress {
 /// A field that is missing, `null` or of the wrong type falls back to its default, like in the
 /// fork's `Settings.convert()`, so a profile of an older version loads as it is. For the same
 /// reason the type cannot carry a partial update coming from the UI.
-/// What a close of the window does: the cross of the title bar and Alt+F4.
+/// What the `×` of the title bar does (`docs/roadmaps/07-startup-and-window.md`). `Alt+F4`
+/// and every close of the system end the application whatever this says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum CloseAction {
-    /// The window goes to the tray, and the application stays.
+    /// The application stays, with its tray: the window is destroyed once it handed over what
+    /// it holds, and the tray brings it back.
     Tray,
-    /// The window is minimized to the taskbar, and the application stays.
-    Minimize,
     /// The application ends, tray included.
     Exit,
 }
 
+/// The zoom a window is made with: the 100% a webview starts at. A profile saved without a
+/// zoom is read as this, and one at this is saved without it.
+pub const DEFAULT_ZOOM: f64 = 1.0;
+
+/// How far the zoom of the main window goes: the range of its slider and of its shortcuts
+/// (`renderer/settingsForm.ts`, `transport/tauri.ts`).
+pub const MIN_ZOOM: f64 = 0.2;
+pub const MAX_ZOOM: f64 = 2.0;
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SettingsData {
-    /// What a close of the window (the cross of the title bar, Alt+F4) does.
+    /// What the `×` of the title bar does.
     pub close_action: CloseAction,
-    /// Whether minimizing keeps the window on the taskbar. When it does not, the window goes
-    /// to the tray instead, and only the tray is left of it.
+    /// Whether a minimized window stays on the taskbar: what the "−" button does. When it
+    /// does not, the window goes to the tray instead, and only the tray is left of it.
     pub minimize_to_taskbar: bool,
+    /// Whether the application starts when the user signs into Windows. The settings alone do
+    /// not make it so: the entry it is kept in is the registry of the current user
+    /// (`autostart.rs` of the shell), and the shell brings it in line as the window saves
+    /// this. A profile of an older version has no answer for it: off. Saved only while on,
+    /// like a zoom is saved only off 100%.
+    #[serde(skip_serializing_if = "is_off")]
+    pub start_on_windows_login: bool,
+    /// Whether such a start begins without the window, in the tray alone. It acts only when
+    /// the application starts with Windows; a start by hand always shows the window.
+    #[serde(skip_serializing_if = "is_off")]
+    pub start_minimized_to_tray: bool,
     /// Id of the main output device; `"default"` is the system default one.
     pub main_device: String,
     /// Id of the secondary output device; empty when every sound plays on the main one only.
@@ -570,14 +590,26 @@ pub struct SettingsData {
     pub locale: Locale,
     /// The colors of the interface. Profiles saved before it existed are dark.
     pub theme: Theme,
+    /// The zoom of the main window, the factor of its webview. Profiles saved before it existed
+    /// are at 100%; one that is not saved is left out of the file, as a profile of the fork is.
+    #[serde(
+        serialize_with = "serialize_js_number",
+        skip_serializing_if = "is_default_zoom"
+    )]
+    pub zoom_factor: f64,
 }
 
 impl Default for SettingsData {
-    /// A new profile: the defaults of the fork's `Settings` constructor.
+    /// A new profile: the defaults of the table of `docs/roadmaps/07-startup-and-window.md`.
+    /// The `×` leaves the application in its tray and the "−" minimizes on the taskbar, and
+    /// neither way of starting with Windows is on. A profile of the fork is another thing
+    /// altogether: it is read (`from_json`), not defaulted.
     fn default() -> Self {
         Self {
             close_action: CloseAction::Tray,
-            minimize_to_taskbar: false,
+            minimize_to_taskbar: true,
+            start_on_windows_login: false,
+            start_minimized_to_tray: false,
             main_device: "default".to_owned(),
             secondary_device: String::new(),
             main_device_volume: 1.0,
@@ -596,7 +628,28 @@ impl Default for SettingsData {
             quick_action_states: default_quick_action_states(),
             locale: Locale::default(),
             theme: Theme::default(),
+            zoom_factor: DEFAULT_ZOOM,
         }
+    }
+}
+
+/// Whether the zoom is the one every window is made with, which is not worth a line of the file.
+fn is_default_zoom(zoom: &f64) -> bool {
+    *zoom == DEFAULT_ZOOM
+}
+
+/// Whether the flag is the off every profile starts with: not worth a line of the file, like
+/// a zoom at 100%.
+fn is_off(flag: &bool) -> bool {
+    !*flag
+}
+
+/// A saved zoom as a window can show it: one outside its range is brought to the nearest end.
+fn zoom_in_range(zoom: f64) -> f64 {
+    if zoom.is_finite() {
+        zoom.clamp(MIN_ZOOM, MAX_ZOOM)
+    } else {
+        DEFAULT_ZOOM
     }
 }
 
@@ -643,9 +696,12 @@ impl SettingsData {
         // `minToTray`, whose two answers said both ways of leaving: to the tray when it was
         // on, a quit and a plain minimize when it was off.
         let min_to_tray = boolean(data, "minToTray").unwrap_or(true);
+        let (close_action, minimize_to_taskbar) = closing(data, min_to_tray);
         Self {
-            close_action: close_action(data, min_to_tray),
-            minimize_to_taskbar: boolean(data, "minimizeToTaskbar").unwrap_or(!min_to_tray),
+            close_action,
+            minimize_to_taskbar,
+            start_on_windows_login: boolean(data, "startOnWindowsLogin").unwrap_or(false),
+            start_minimized_to_tray: boolean(data, "startMinimizedToTray").unwrap_or(false),
             main_device: string(data, "mainDevice").unwrap_or("default").to_owned(),
             secondary_device: string(data, "secondaryDevice")
                 .unwrap_or_default()
@@ -669,6 +725,7 @@ impl SettingsData {
             quick_action_states: quick_action_states(data),
             locale: Locale::parse(string(data, "locale")),
             theme: Theme::parse(string(data, "theme")),
+            zoom_factor: number(data, "zoomFactor").map_or(DEFAULT_ZOOM, zoom_in_range),
         }
     }
 }
@@ -929,15 +986,26 @@ fn boolean(data: &Map<String, Value>, key: &str) -> Option<bool> {
     data.get(key).and_then(Value::as_bool)
 }
 
-/// Reads `closeAction`; without one that names one of the three, what the older `minToTray`
-/// said of both ways of leaving stands.
-fn close_action(data: &Map<String, Value>, min_to_tray: bool) -> CloseAction {
+/// Reads `closeAction` and `minimizeToTaskbar`, the answers of the two lists of the window.
+///
+/// A close of an older version went by the flag of the taskbar as well — with it on, the
+/// window minimized on the taskbar and the application was kept, and `minimize`, the third
+/// answer a version before this one gave, said just that. The two buttons have their answers
+/// of their own now, and a profile read as it was saved says both right: with `tray`, the
+/// close keeps the application whatever the flag of the taskbar says of minimizing; with
+/// `exit`, the close ends it, and the flag is what the "−" button goes by. `minimize` is read
+/// as both answers on, which is what its close and its minimize did. Without a `closeAction`
+/// that names one of the two, what the older `minToTray` said of both ways of leaving stands;
+/// and without a flag of the taskbar that is a flag, the same one: with it on, a minimize
+/// went to the tray too.
+fn closing(data: &Map<String, Value>, min_to_tray: bool) -> (CloseAction, bool) {
+    let taskbar = || boolean(data, "minimizeToTaskbar").unwrap_or(!min_to_tray);
     match string(data, "closeAction") {
-        Some("tray") => CloseAction::Tray,
-        Some("minimize") => CloseAction::Minimize,
-        Some("exit") => CloseAction::Exit,
-        _ if min_to_tray => CloseAction::Tray,
-        _ => CloseAction::Exit,
+        Some("tray") => (CloseAction::Tray, taskbar()),
+        Some("minimize") => (CloseAction::Tray, true),
+        Some("exit") => (CloseAction::Exit, taskbar()),
+        _ if min_to_tray => (CloseAction::Tray, taskbar()),
+        _ => (CloseAction::Exit, taskbar()),
     }
 }
 
@@ -1512,6 +1580,8 @@ mod tests {
             SettingsData {
                 close_action: CloseAction::Exit,
                 minimize_to_taskbar: true,
+                start_on_windows_login: false,
+                start_minimized_to_tray: false,
                 main_device: "default".to_owned(),
                 secondary_device: "{0.0.0.00000000}.{1a2b3c4d-5e6f-4a7b}".to_owned(),
                 main_device_volume: 1.0,
@@ -1539,11 +1609,84 @@ mod tests {
                 ]),
                 locale: Locale::En,
                 theme: Theme::Dark,
+                zoom_factor: 1.0,
             }
         );
         assert!(settings.action_is_on(ActionName::ToggleSoundLooping));
         assert!(!settings.action_is_on(ActionName::StopSounds));
         assert!(!settings.action_is_on(ActionName::ToggleSoundOverlap));
+    }
+
+    #[test]
+    fn a_new_profile_starts_with_the_answers_of_the_table() {
+        // `docs/roadmaps/07-startup-and-window.md`: the × leaves the application in its tray,
+        // the "−" minimizes on the taskbar, and neither way of starting with Windows is on.
+        let fresh = SettingsData::default();
+        assert_eq!(fresh.close_action, CloseAction::Tray);
+        assert!(fresh.minimize_to_taskbar);
+        assert!(!fresh.start_on_windows_login);
+        assert!(!fresh.start_minimized_to_tray);
+        // Of what is on, only what is not the default is worth a line: a profile that has
+        // neither way of starting with Windows on carries no line of them.
+        let saved = to_pretty_json(&fresh);
+        assert!(!saved.contains("startOnWindowsLogin"), "{saved}");
+        assert!(!saved.contains("startMinimizedToTray"), "{saved}");
+    }
+
+    #[test]
+    fn the_ways_of_starting_with_windows_are_read_and_kept() {
+        // A profile of an older version has neither: both ways are off.
+        let settings: SettingsData = serde_json::from_str(SETTINGS_JSON).unwrap();
+        assert!(!settings.start_on_windows_login);
+        assert!(!settings.start_minimized_to_tray);
+
+        // What the window saved comes back as it went, and a way that is on is worth a line.
+        let settings: SettingsData = serde_json::from_value(json!({
+            "startOnWindowsLogin": true, "startMinimizedToTray": true
+        }))
+        .unwrap();
+        assert!(settings.start_on_windows_login);
+        assert!(settings.start_minimized_to_tray);
+        let saved = to_pretty_json(&settings);
+        assert!(saved.contains("\"startOnWindowsLogin\": true"), "{saved}");
+        assert!(saved.contains("\"startMinimizedToTray\": true"), "{saved}");
+
+        // A saved way of starting that is not a flag is off, like any field of the wrong type.
+        let settings: SettingsData =
+            serde_json::from_value(json!({ "startOnWindowsLogin": "yes" })).unwrap();
+        assert!(!settings.start_on_windows_login);
+    }
+
+    #[test]
+    fn the_zoom_is_read_from_the_profile_and_saved_unless_it_is_the_one_a_window_starts_with() {
+        // A profile of the fork has no zoom: it is at 100%, and is saved as it was.
+        let settings: SettingsData = serde_json::from_str(SETTINGS_JSON).unwrap();
+        assert_eq!(settings.zoom_factor, DEFAULT_ZOOM);
+        assert!(!to_pretty_json(&settings).contains("zoomFactor"));
+
+        let zoomed = SETTINGS_JSON.replace(
+            "\"minToTray\": false,",
+            "\"minToTray\": false,\n    \"zoomFactor\": 1.5,",
+        );
+        let settings: SettingsData = serde_json::from_str(&zoomed).unwrap();
+        assert_eq!(settings.zoom_factor, 1.5);
+        // Saved last, like the fields that came after the fork's; a number as JavaScript
+        // prints it.
+        assert!(to_pretty_json(&settings)
+            .trim_end()
+            .ends_with("\"zoomFactor\": 1.5\n}"));
+
+        // One outside the range of the window is brought to its nearest end, and what is no
+        // number is 100%.
+        for (saved, read) in [
+            (json!(9), MAX_ZOOM),
+            (json!(0.01), MIN_ZOOM),
+            (json!("big"), DEFAULT_ZOOM),
+        ] {
+            let settings: SettingsData =
+                serde_json::from_value(json!({ "zoomFactor": saved })).unwrap();
+            assert_eq!(settings.zoom_factor, read, "{saved}");
+        }
     }
 
     #[test]
@@ -1634,6 +1777,10 @@ mod tests {
             settings,
             SettingsData {
                 main_device_volume: 0.8,
+                // A profile of an older version says nothing of the taskbar, and the
+                // `minToTray` it does not say either stood for the tray: a minimize went
+                // there, whatever a new profile's default is.
+                minimize_to_taskbar: false,
                 quick_action_keys: BTreeMap::from([
                     (ActionName::ToggleKeybinds, vec![42, 75]),
                     (ActionName::StopSounds, vec![57]),
@@ -1720,11 +1867,74 @@ mod tests {
         assert_eq!(explicit.close_action, CloseAction::Exit);
         assert!(explicit.minimize_to_taskbar);
 
-        // A value that is not one of the three falls back on `minToTray` as well.
+        // A value that is not one of the two falls back on `minToTray` as well.
         let broken: SettingsData =
             serde_json::from_value(json!({ "minToTray": false, "closeAction": "boom" })).unwrap();
         assert_eq!(broken.close_action, CloseAction::Exit);
         assert!(broken.minimize_to_taskbar);
+    }
+
+    #[test]
+    fn a_close_that_minimized_is_both_flags_on_and_the_flag_of_the_taskbar_survives_the_answers() {
+        // `minimize`, the third answer a version before this one gave: the window minimized on
+        // the taskbar, the application kept — whatever else the profile says of the taskbar.
+        for saved in [
+            json!({ "closeAction": "minimize" }),
+            json!({ "closeAction": "minimize", "minimizeToTaskbar": false }),
+            json!({ "closeAction": "minimize", "minToTray": false, "minimizeToTaskbar": false }),
+        ] {
+            let settings: SettingsData = serde_json::from_value(saved.clone()).unwrap();
+            assert_eq!(settings.close_action, CloseAction::Tray, "{saved}");
+            assert!(settings.minimize_to_taskbar, "{saved}");
+        }
+        // Saved from then on as the two flags, which read the same again.
+        let settings: SettingsData =
+            serde_json::from_value(json!({ "closeAction": "minimize" })).unwrap();
+        let saved = serde_json::to_value(&settings).unwrap();
+        assert_eq!(saved["closeAction"], "tray");
+        assert_eq!(saved["minimizeToTaskbar"], true);
+        assert_eq!(
+            serde_json::from_value::<SettingsData>(saved).unwrap(),
+            settings
+        );
+
+        // With the tray, the saved flag of the taskbar says what becomes of the window: both
+        // of its answers are the profile's, and neither is written over.
+        for taskbar in [true, false] {
+            let settings: SettingsData = serde_json::from_value(json!({
+                "closeAction": "tray", "minimizeToTaskbar": taskbar
+            }))
+            .unwrap();
+            assert_eq!(settings.close_action, CloseAction::Tray);
+            assert_eq!(settings.minimize_to_taskbar, taskbar);
+            assert_eq!(
+                serde_json::to_value(&settings).unwrap()["minimizeToTaskbar"],
+                taskbar
+            );
+        }
+
+        // With the end, the flag is kept as it was saved — until the close keeps the application
+        // again: the "−" button goes by it meanwhile.
+        for taskbar in [true, false] {
+            let settings: SettingsData = serde_json::from_value(json!({
+                "closeAction": "exit", "minimizeToTaskbar": taskbar
+            }))
+            .unwrap();
+            assert_eq!(settings.close_action, CloseAction::Exit);
+            assert_eq!(settings.minimize_to_taskbar, taskbar);
+            assert_eq!(
+                serde_json::to_value(&settings).unwrap()["minimizeToTaskbar"],
+                taskbar
+            );
+            // The tray chosen again, over the same profile: the flag that was kept says what
+            // becomes of the window.
+            let kept = serde_json::to_value(&settings).unwrap();
+            let mut back = kept.as_object().unwrap().clone();
+            back.insert("closeAction".to_owned(), json!("tray"));
+            let settings: SettingsData = serde_json::from_value(Value::Object(back)).unwrap();
+            assert_eq!(settings.close_action, CloseAction::Tray);
+            assert_eq!(settings.minimize_to_taskbar, taskbar);
+        }
     }
 
     #[test]

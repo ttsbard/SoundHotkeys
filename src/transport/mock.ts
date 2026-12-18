@@ -154,7 +154,9 @@ function shuffle(items: string[]): string[] {
 function defaultSettings(): ISettingsData {
 	return {
 		closeAction: "tray",
-		minimizeToTaskbar: false,
+		minimizeToTaskbar: true,
+		startOnWindowsLogin: false,
+		startMinimizedToTray: false,
 		mainDevice: "default",
 		secondaryDevice: "",
 		mainDeviceVolume: 1,
@@ -173,6 +175,7 @@ function defaultSettings(): ISettingsData {
 			actionNames.map(name => [name, actionDefaults[name] ?? false])),
 		locale: "en",
 		theme: "dark",
+		zoomFactor: 1,
 	};
 }
 
@@ -279,6 +282,10 @@ export class MockTransport implements Transport {
 			?? boards[this.settingsValue.selectedSoundboard]?.data.uuid
 			?? boards[0]?.data.uuid
 			?? null;
+		// As the window is made with the zoom that is saved: the zoom the settings start with is
+		// the one of this window.
+		this.zoomFactor = Math.min(2, Math.max(0.2, this.settingsValue.zoomFactor ?? 1));
+		this.previewZoom();
 
 		const commands = this.createCommands();
 		// Every action is written down as it is called, before the command runs.
@@ -368,6 +375,12 @@ export class MockTransport implements Transport {
 	/** The settings as they are saved. */
 	savedSettings(): ISettingsData {
 		return clone(this.settingsValue);
+	}
+
+	/** The output devices the backend lists from now on: a device plugged in or unplugged. What
+	 * the window cached before is not changed by it. */
+	setDevices(devices: AudioDeviceInfo[]): void {
+		this.deviceList.splice(0, this.deviceList.length, ...clone(devices));
 	}
 
 	//#endregion
@@ -855,11 +868,15 @@ export class MockTransport implements Transport {
 
 	private setZoom(value: number): void {
 		this.zoomFactor = Math.min(2, Math.max(0.2, value));
-		// A browser preview of what the webview does.
+		this.previewZoom();
+		this.emit("zoomFactorChanged", this.zoomFactor);
+	}
+
+	/** A browser preview of what the webview does. */
+	private previewZoom(): void {
 		if (typeof document !== "undefined" && "zoom" in document.documentElement.style) {
 			document.documentElement.style.zoom = String(this.zoomFactor);
 		}
-		this.emit("zoomFactorChanged", this.zoomFactor);
 	}
 
 	//#endregion
@@ -1280,6 +1297,8 @@ export class MockTransport implements Transport {
 				this.check("getVersion");
 				return this.version;
 			},
+			// The handover is waited for by the shell, which the mock does not stand in for.
+			flushCompleted: () => undefined,
 
 			play: uuid => this.fire("play", [uuid], () => {
 				this.launchUuid(uuid, false);

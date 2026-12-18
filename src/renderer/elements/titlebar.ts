@@ -14,14 +14,12 @@ export default class Titlebar extends HTMLElement {
 		const btnClose = document.createElement("button");
 		const btnMin = document.createElement("button");
 
-		btnClose.tabIndex = -1;
 		btnClose.textContent = "close";
 		btnClose.classList.add("red");
 		btnClose.onclick = (): void => {
 			window.actions.close();
 		};
 
-		btnMin.tabIndex = -1;
 		btnMin.textContent = "horizontal_rule";
 		btnMin.onclick = (): void => {
 			window.actions.minimize();
@@ -29,10 +27,16 @@ export default class Titlebar extends HTMLElement {
 
 		this.append(title, btnClose, btnMin);
 
-		// The commands say what they do in the language of the interface.
+		// The commands say what they do in the language of the interface, and can be reached
+		// with the keyboard: no tab index of their own keeps them away, and the label is read
+		// aloud and said where the pointer rests.
 		this.detachLanguage = bindLanguage(() => {
-			btnClose.setAttribute("aria-label", t("window.close"));
-			btnMin.setAttribute("aria-label", t("window.minimize"));
+			const close = t("window.close");
+			btnClose.setAttribute("aria-label", close);
+			btnClose.setAttribute("title", close);
+			const minimize = t("window.minimize");
+			btnMin.setAttribute("aria-label", minimize);
+			btnMin.setAttribute("title", minimize);
 		});
 
 		// The window is dragged by a press on the titlebar that is not a command, and the

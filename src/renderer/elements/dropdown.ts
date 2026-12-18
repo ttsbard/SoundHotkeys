@@ -60,6 +60,9 @@ export default class Dropdown extends HTMLElement {
 			main.append(text, arrow);
 			this.append(main, itemsContainer);
 			this.didConnect = true;
+			// What was selected while the list was not in the document is shown from now on:
+			// nothing else says the selection again when the list comes into the document.
+			this.select(this._selectedIndex);
 		}
 
 		this.clickAway = (e: MouseEvent): void => {
@@ -77,9 +80,9 @@ export default class Dropdown extends HTMLElement {
 
 	private clickAway: ((e: MouseEvent) => void) | null = null;
 
-	/** The placeholder while nothing is selected. */
+	/** The placeholder while nothing is selected. Nothing to write until the list is built. */
 	private updateDefaultText = (): void => {
-		if (this.selectedIndex === null) this.textElement.textContent = t("dropdown.select");
+		if (this.didConnect && this.selectedIndex === null) this.textElement.textContent = t("dropdown.select");
 	};
 
 	// Not to call directly. Called in the setter.
@@ -94,7 +97,9 @@ export default class Dropdown extends HTMLElement {
 		const opt = this.options[index];
 		if (opt) {
 			opt.classList.add("selected");
-			if (this.isConnected) this.textElement.textContent = opt.text;
+			// The closed list says what is selected, wherever the list is. Not built yet, the
+			// selection is shown when the list is (`connectedCallback`).
+			if (this.didConnect) this.textElement.textContent = opt.text;
 		}
 	}
 
@@ -131,7 +136,8 @@ export default class Dropdown extends HTMLElement {
 	}
 
 	addItem(item: DropdownItem): void {
-		this.containerElement.append(item);
+		// A list that is not built yet keeps the item for when it is (`connectedCallback`).
+		if (this.didConnect) this.containerElement.append(item);
 		this.options.push(item);
 		item.onclick = (): void => {
 			this.selectItem(item);

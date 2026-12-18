@@ -32,6 +32,10 @@ class ConcreteEvents {
 	keyRecordingProgress: ExposedEvent<KeyRecordingArgs> | null = null;
 	currentSoundboardChanged: ExposedEvent<ISoundboardData> | null = null;
 	zoomFactorChanged: ExposedEvent<number> | null = null;
+	/** The window is about to go away, to the tray or with the application: what it still
+	 * holds that is not saved is to be saved now, and `flushCompleted` said when it is, with
+	 * the number this carries. */
+	flushRequested: ExposedEvent<number> | null = null;
 
 	// Audio
 	/** The copies of a launch, with their instance ids. The audio is played by the backend:

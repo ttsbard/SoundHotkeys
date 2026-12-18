@@ -8,8 +8,10 @@ use ms_core::models::SettingsData;
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager};
 
+use crate::autostart;
 use crate::event_loop::{self, Ui};
 use crate::events::Message;
+use crate::state::AppState;
 use crate::state::Core;
 use crate::tray;
 use crate::window;
@@ -43,6 +45,12 @@ pub fn init(
     // The tray, and what a second copy of the application asks for: the window shown.
     let handle = handle.app_handle();
     tray::create(handle)?;
+    // What the registry says of the autostart, said once: an entry the user switched off in
+    // the Task Manager, or one left for another path of the application, is seen here.
+    match autostart::status_now() {
+        Ok(state) => log::info!("The autostart entry of Windows: {state:?}"),
+        Err(error) => log::warn!("The state of the autostart could not be read: {error}"),
+    }
     #[cfg(windows)]
     crate::single_instance::register_show_callback({
         let handle = handle.clone();
@@ -58,6 +66,20 @@ pub fn init(
         .name("ms-core".to_owned())
         .spawn(move || event_loop::run(core, receiver, ui))?;
 
-    window::show(handle);
+    // A start Windows made out of the autostart, set to begin in the tray, makes no window:
+    // the tray, the hotkeys and the single instance work without one, and no window flashes.
+    // The window is made when the tray asks for it, or a second copy of the application —
+    // a launch by hand, which always shows the window.
+    let background = autostart::is_autostart_launch(std::env::args())
+        && handle
+            .state::<AppState>()
+            .0
+            .settings()
+            .start_minimized_to_tray;
+    if background {
+        log::info!("The application starts with Windows, minimized: no window is made");
+    } else {
+        window::show(handle);
+    }
     Ok(())
 }

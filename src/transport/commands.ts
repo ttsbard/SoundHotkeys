@@ -19,8 +19,9 @@ import { describeCommandError } from "../ipc/commandError";
 export type Invoke = (command: string, args?: Record<string, unknown>) => Promise<unknown>;
 
 /** The actions that are the window's own business: Tauri's window and webview APIs answer
- * them, the backend is not asked. Everything else is a command. */
-export type WindowActionName = "minimize" | "toggleMaximizedState" | "close" | "startWindowDrag"
+ * them, the backend is not asked. The × of the title bar is not one of them: what it does is
+ * the setting's, and the backend says it (`closeMainWindow`). */
+export type WindowActionName = "minimize" | "toggleMaximizedState" | "startWindowDrag"
 	| "zoomIncrement" | "zoomSet" | "zoomGet" | "zoomReset";
 
 export type CommandActions = Omit<Actions, WindowActionName>;
@@ -58,6 +59,8 @@ export const commandNames = {
 	flagChangelogViewed: "flag_changelog_viewed",
 	installUpdate: "install_update",
 	quitApp: "quit_app",
+	// The × of the title bar: the tray or the end, as `closeAction` says.
+	close: "close_main_window",
 	checkUpdate: "check_update",
 	setMainDevice: "set_main_device",
 	setSecondaryDevice: "set_secondary_device",
@@ -80,6 +83,7 @@ export const commandNames = {
 	setTextInputActive: "set_text_input_active",
 	getNewsHtml: "get_news_html",
 	getVersion: "get_version",
+	flushCompleted: "flush_completed",
 	play: "play",
 	stop: "stop",
 	stopAll: "stop_all",
@@ -94,12 +98,13 @@ export const bootstrapCommands = {
 
 /** The events the backend emits: `AppEvent::name()` of `crates/ms-core/src/ports.rs`. An event
  * is emitted under its name, with its payload on its own. The three events missing here are
- * the window's own (`TauriTransport` raises them from the Tauri window API). */
+ * the window's own (`TauriTransport` raises them from the Tauri window API). `flushRequested`
+ * is sent to the window from the shell itself (`window.rs`), not through the core thread. */
 export const backendEvents = [
 	"keybindsStateChanged", "overlapSoundsStateChanged", "loopSoundsChanged", "settingsChanged",
 	"playablesAdded", "playableChanged", "playableRemoved", "soundsAddFailed", "groupProgressChanged",
 	"soundboardAdded", "soundboardChanged", "soundboardRemoved", "containerSorted",
-	"keyRecordingProgress", "currentSoundboardChanged",
+	"keyRecordingProgress", "currentSoundboardChanged", "flushRequested",
 	"play", "stop", "playing", "notPlaying", "playError", "playbackEvent",
 ] as const satisfies readonly (keyof Events)[];
 
@@ -150,6 +155,8 @@ export function createCommandActions(invoke: Invoke): CommandActions {
 		flagChangelogViewed: () => fire(names.flagChangelogViewed),
 		installUpdate: () => fire(names.installUpdate),
 		quitApp: () => fire(names.quitApp),
+		// The × of the title bar: the tray or the end, as `closeAction` says.
+		close: () => fire(names.close),
 		checkUpdate: () => call<UpdaterState>(names.checkUpdate),
 
 		setMainDevice: (id, volume) => fire(names.setMainDevice, { id, volume }),
@@ -178,6 +185,7 @@ export function createCommandActions(invoke: Invoke): CommandActions {
 
 		getNewsHtml: () => call<string>(names.getNewsHtml),
 		getVersion: () => call<string>(names.getVersion),
+		flushCompleted: request => fire(names.flushCompleted, { request }),
 
 		play: uuid => fire(names.play, { uuid }),
 		stop: uuid => fire(names.stop, { uuid }),

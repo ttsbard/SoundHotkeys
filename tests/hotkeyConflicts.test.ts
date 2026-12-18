@@ -2,7 +2,8 @@
  * A recording that is taken already (`docs/roadmaps/02-recording.md`): the editors and the
  * settings form ask what becomes of the bindings it runs into — keep both, reassign, or give
  * the recording up. Nothing outside the form changes until the form saves; a cancelled form
- * leaves every binding as it is.
+ * leaves every binding as it is. The settings form saves as the change is made: there, what a
+ * "Reassign" named outside the settings is cleared once that write went through.
  *
  * The tests share one window, so the bindings they change are ledgered: each test says what
  * it leaves behind for the next one.
@@ -13,7 +14,7 @@ import KeyRecorder from "../src/renderer/elements/keyRecorder";
 import type { KeyRecordingSession } from "../src/shared/interfaces";
 import { GroupModal, SoundboardModal } from "../src/renderer/modals";
 import {
-	all, byText, click, mountApp, one, recordingSession, reportRecording, settle, soundItem,
+	all, byText, click, holdSaves, mountApp, one, recordingSession, reportRecording, settle, soundItem, textOf,
 	type MockSeedSoundboard, type MockTransport,
 } from "./helpers/app";
 
@@ -122,7 +123,7 @@ const openSettings = async (): Promise<void> => {
 	await settle();
 };
 const closeSettings = async (): Promise<void> => {
-	click(byText<HTMLElement>(`${settingsForm} .settings-footer button`, "Close"));
+	click(one(`${settingsForm} .settings-back`));
 	await settle();
 };
 /** The fields of the quick actions, in the order the form builds them; the push-to-talk field
@@ -283,7 +284,7 @@ describe("the editor of a soundboard", () => {
 });
 
 describe("the settings form", () => {
-	test("\"Reassign\" clears a sound only once the settings are saved", async () => {
+	test("\"Reassign\" saves the combination at once, and clears the sound once that save went through", async () => {
 		await openSettings();
 		const stopSounds = quickRecorder(0);
 		expect(stopSounds.keys).toEqual([29, 57]);
@@ -293,37 +294,106 @@ describe("the settings form", () => {
 		expect(text).toContain("Applause");
 		expect(text).toContain("Default");
 
+		// The write the answer asks for is held on its way: nothing outside the settings is
+		// touched before it went through.
+		const holders = holdSaves();
 		await choose("Reassign");
-		// Nothing outside the form has changed, and closing it changes nothing either.
+		expect(stopSounds.keys).toEqual([59]);
+		expect(holders).toHaveLength(1);
 		expect(await keysOfPlayable("s-applause")).toEqual([59]);
-		await closeSettings();
-		expect(await keysOfPlayable("s-applause")).toEqual([59]);
-		expect((await window.actions.getSettings()).quickActionKeys.stopSounds).toEqual([29, 57]);
 
-		// Saved, the sound gives its keys up and the action takes the combination in.
-		await openSettings();
-		await record(quickRecorder(0), [59]);
-		await choose("Reassign");
-		click(byText<HTMLElement>(`${settingsForm} .settings-footer button`, "Save"));
+		// Gone through: the action has the combination, and the sound gives its keys up.
+		holders[0]!();
 		await settle();
-		expect(await keysOfPlayable("s-applause")).toEqual([]);
 		expect((await window.actions.getSettings()).quickActionKeys.stopSounds).toEqual([59]);
+		expect(await keysOfPlayable("s-applause")).toEqual([]);
+		vi.restoreAllMocks();
+		await closeSettings();
 	});
 
-	test("the draft of the form counts in: an action cleared in the form is no conflict any more", async () => {
+	test("a refused save clears nothing outside the settings, and gives the field what it held", async () => {
 		await openSettings();
-		// The form opens with what is saved: the combination recorded onto the action above.
+		// "Stop all sounds" holds F1 now, as the test before saved it; the soundboard "Field"
+		// holds F11, as its editor saved before, and keeps it.
 		const stopSounds = quickRecorder(0);
 		expect(stopSounds.keys).toEqual([59]);
+		app.failNext("saveSettings", { code: "settings.saveFailed", message: "Settings.json is locked by another process", retryable: true });
+		await record(stopSounds, [87]);
+		expect(dialog().textContent).toContain("Field");
+		await choose("Reassign");
+		await settle();
 
-		// Cleared here, but not saved: only the draft of the form knows.
-		click(clearOf(stopSounds));
-		expect(stopSounds.keys).toEqual([]);
+		// Said, and nothing saved: the field is what it held, the settings as they were, and
+		// the soundboard keeps its keys.
+		const message = all("ms-messagemodal").at(-1)!;
+		expect(textOf(".modal-body p", message)).toBe("The settings could not be saved.");
+		expect(stopSounds.keys).toEqual([59]);
+		expect((await window.actions.getSettings()).quickActionKeys.stopSounds).toEqual([59]);
+		expect((await window.actions.getSoundboard("board-field")).soundboard.keys).toEqual([87]);
+		click(byText("button", "OK", message));
+		await settle();
+		await closeSettings();
+	});
 
+	test("a change of the form that is not saved yet counts in: an action cleared here is no conflict any more", async () => {
+		await openSettings();
+		// Cleared here, while the write of it is held: only the form knows — the backend still
+		// has the combination on "Stop all sounds".
+		const holders = holdSaves();
+		click(clearOf(quickRecorder(0)));
+		expect(quickRecorder(0).keys).toEqual([]);
+		expect(holders).toHaveLength(1);
 		await record(quickRecorder(1), [59]);
-		// The saved settings still hold the combination on "Stop all sounds"; the draft does
-		// not, and the draft is what the field is asked against.
+		// The form is what the field is asked against, and the form has the action cleared.
 		expect(document.querySelector("ms-hotkeyconflictmodal")).toBeNull();
+		holders[0]!();
+		await settle();
+		expect((await window.actions.getSettings()).quickActionKeys).toEqual({ playRandomSound: [59] });
+		vi.restoreAllMocks();
+		await closeSettings();
+	});
+
+	test("\"Reassign\" clears the sound once the combination is the action's as saved, though its write waited behind another and changed before it went out", async () => {
+		// "Laugh" and "Keybinds" hold one combination between them.
+		await window.actions.saveSettings({
+			quickActionKeys: { ...app.savedSettings().quickActionKeys, toggleKeybinds: [29, 57] },
+		});
+		await openSettings();
+		// A write of another field is on its way: what the answer below asks for waits behind it.
+		// The launch with Windows is off until now, and is switched on — it is the first
+		// togglable field of the form.
+		const holders = holdSaves();
+		click(all(`${settingsForm} ms-toggler`)[0]!);
+		expect(holders).toHaveLength(1);
+		await record(quickRecorder(0), [29, 57]);
+		const text = dialog().textContent ?? "";
+		expect(text).toContain("Laugh");
+		expect(text).toContain("Keybinds");
+		await choose("Reassign");
+		// Asked for, not written yet: nothing gives its binding up.
+		expect(quickRecorder(0).keys).toEqual([29, 57]);
+		expect(await keysOfPlayable("s-laugh")).toEqual([29, 57]);
+
+		// "Keybinds", to be cleared by the same write, gets another combination before that
+		// write goes out.
+		await record(quickRecorder(2), [92]);
+		expect(quickRecorder(2).keys).toEqual([92]);
+		expect(await keysOfPlayable("s-laugh")).toEqual([29, 57]);
+
+		// Gone through: "Stop all sounds" has the combination, "Keybinds" its new one, and
+		// "Laugh" gives its keys up.
+		holders[0]!();
+		await settle();
+		expect((await window.actions.getSettings()).quickActionKeys)
+			.toEqual({ playRandomSound: [59], stopSounds: [29, 57], toggleKeybinds: [92] });
+		expect(await keysOfPlayable("s-laugh")).toEqual([]);
+
+		// For the tests that follow: the two actions unbound again.
+		click(clearOf(quickRecorder(0)));
+		click(clearOf(quickRecorder(2)));
+		await settle();
+		expect((await window.actions.getSettings()).quickActionKeys).toEqual({ playRandomSound: [59] });
+		vi.restoreAllMocks();
 		await closeSettings();
 	});
 
@@ -332,9 +402,9 @@ describe("the settings form", () => {
 		const toggleKeybinds = quickRecorder(2);
 		await record(toggleKeybinds, [59]);
 
-		// The draft of "Stop all sounds" still holds the combination.
+		// "Play random sound" holds the combination, as the test before saved it.
 		const text = dialog().textContent ?? "";
-		expect(text).toContain("Stop all sounds");
+		expect(text).toContain("Play random sound");
 		expect(text).toContain("Settings");
 
 		await escapeDialog();

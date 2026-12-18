@@ -126,3 +126,19 @@ pub fn install_update() {}
 pub fn quit_app(app: AppHandle) {
     crate::shutdown::start(app);
 }
+
+/// The "×" of the title bar: what the setting `closeAction` says — the application in its
+/// tray, or the end of it ([`crate::window::close_from_titlebar`]). `Alt+F4` and the close of
+/// the system never come through here, and always end the application.
+#[tauri::command]
+pub fn close_main_window(app: AppHandle) {
+    crate::window::close_from_titlebar(&app);
+}
+
+/// `flushCompleted`: the window handed over what it still held that was not saved, as the
+/// request `request` of `flushRequested` asked it to, and may go away
+/// ([`window::flush`](crate::window::flush) waits for this).
+#[tauri::command]
+pub fn flush_completed(state: State<'_, AppState>, request: u64) {
+    state.0.handed_over(request);
+}

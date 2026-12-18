@@ -32,12 +32,21 @@ export function loadDeviceDropdowns(main: Dropdown, secondary: Dropdown, devices
 	}
 }
 
-/** Selects what the settings say, without asking for anything: a main device that is gone
- * gives the system default, a secondary one that is gone gives none. */
-export function selectDevices(main: Dropdown, secondary: Dropdown, settings: DeviceSettings): void {
-	const foundMain = main.selectIfFound(item => item.value === settings.mainDevice);
-	if (!foundMain) main.selectIfFound(item => item.value === DEFAULT_DEVICE_ID);
+/** Selects on a list the device `value` stands for. A device the listing does not have is not
+ * given up: `standsIn` is selected in its place on the list alone — the system default for the
+ * main output, none for the secondary one — and nothing is written. The lists say nothing when
+ * they are selected here (`onSelectedItem` is raised by a click alone), so the device the
+ * profile names is replaced only by a pick of the user, never by what stands in for it. */
+export function selectDevice(dropdown: Dropdown, standsIn: string, value: string): void {
+	if (!dropdown.selectIfFound(item => item.value === value)) {
+		dropdown.selectIfFound(item => item.value === standsIn);
+	}
+}
 
-	const foundSecondary = secondary.selectIfFound(item => item.value === settings.secondaryDevice);
-	if (!foundSecondary) secondary.selectIfFound(item => item.value === NO_DEVICE_ID);
+/** Selects what the settings say, without asking for anything and without writing anything: a
+ * main device that is gone shows the system default, a secondary one that is gone shows none
+ * (`selectDevice`). */
+export function selectDevices(main: Dropdown, secondary: Dropdown, settings: DeviceSettings): void {
+	selectDevice(main, DEFAULT_DEVICE_ID, settings.mainDevice);
+	selectDevice(secondary, NO_DEVICE_ID, settings.secondaryDevice);
 }

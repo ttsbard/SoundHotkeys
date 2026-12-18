@@ -6,7 +6,7 @@
  */
 
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { all, mountApp, one, type MockTransport } from "./helpers/app";
+import { all, click, mountApp, one, type MockTransport } from "./helpers/app";
 
 let app!: MockTransport;
 
@@ -57,5 +57,25 @@ describe("the titlebar", () => {
 	test("the commands are close and minimize, in the words of the interface", () => {
 		expect(commands().map(button => button.getAttribute("aria-label")))
 			.toEqual(["Close", "Minimize"]);
+		// What they do is said where the pointer rests, in the same words.
+		expect(commands().map(button => button.getAttribute("title")))
+			.toEqual(["Close", "Minimize"]);
+	});
+
+	test("the commands can take the focus of the keyboard", () => {
+		// No tab index keeps them away: a button without one is in the order of the document.
+		for (const button of commands()) {
+			expect(button.getAttribute("tabindex")).toBeNull();
+			expect(button.tabIndex).toBe(0);
+			button.focus();
+			expect(document.activeElement).toBe(button);
+		}
+	});
+
+	test("the × asks the backend, by the setting closeAction: it is no window API any more", () => {
+		app.clearHistory();
+		click(commands()[0]!);
+		expect(app.callsTo("close")).toHaveLength(1);
+		expect(app.callsTo("startWindowDrag")).toHaveLength(0);
 	});
 });

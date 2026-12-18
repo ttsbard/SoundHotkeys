@@ -7,6 +7,7 @@
  */
 
 import indexHtml from "../../index.html?raw";
+import { vi } from "vitest";
 import { start } from "../../src/renderer/index";
 import { installTransport } from "../../src/transport";
 import { MockTransport, type MockSeedSoundboard, type MockTransportOptions } from "../../src/transport/mock";
@@ -135,6 +136,29 @@ export function dragSlider(slider: Element, value: number): void {
 	input.value = String(value);
 	input.dispatchEvent(new Event("input", { bubbles: true }));
 	input.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+/** Holds the answers of `saveSettings`: each call reaches the backend when its holder says so,
+ * in the order of the calls — a backend slower than the user. What a test asks the backend
+ * itself while the answers are held waits the same way. */
+export function holdSaves(): Array<() => void> {
+	const holders: Array<() => void> = [];
+	const save = window.actions.saveSettings;
+	vi.spyOn(window.actions, "saveSettings").mockImplementation(settings => new Promise<void>((resolve, reject) => {
+		holders.push(() => { save(settings).then(resolve, reject); });
+	}));
+	return holders;
+}
+
+/** Holds the answers of `getAudioDevices`: each call reaches the backend when its holder says
+ * so — the devices are asked for when the settings open, and the form waits for them. */
+export function holdDevices(): Array<() => void> {
+	const holders: Array<() => void> = [];
+	const list = window.actions.getAudioDevices;
+	vi.spyOn(window.actions, "getAudioDevices").mockImplementation(() => new Promise((resolve, reject) => {
+		holders.push(() => { list().then(resolve, reject); });
+	}));
+	return holders;
 }
 
 /** The text of an element, without the whitespace around it. */

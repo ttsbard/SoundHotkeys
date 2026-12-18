@@ -5,6 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use ms_core::models::{
     ActionName, BaseData, CloseAction, GroupBusyPolicy, GroupData, GroupMode, KeyRecordingSession,
@@ -23,11 +24,13 @@ use crate::commands::library::AddSoundsResult;
 use crate::event_loop::{handle_message, Ui};
 use crate::events::{ChannelSink, Message};
 use crate::ipc::{error_code, CommandError};
+use crate::shutdown::{exit_requested, window_gone, AfterWindowGone, ExitVerdict};
 use crate::state::{
     check_audio_devices, load_profile, toggle_event, App, Core, DeadInput, HotkeyControl,
     InputControl, InputEngine, Problem, ProblemKind,
 };
 use crate::tree;
+use crate::window::{on_close, on_minimize, OnClose, OnMinimize};
 
 // =====================================================================================
 // What stands in for the engines
@@ -1118,6 +1121,8 @@ fn a_settings_draft_replaces_what_it_names_and_a_wrong_shape_rejects_it_whole() 
             ("pttKeys", json!([1, 2])),
             ("closeAction", json!("exit")),
             ("minimizeToTaskbar", json!(true)),
+            ("startOnWindowsLogin", json!(true)),
+            ("startMinimizedToTray", json!(true)),
             ("theme", json!("light")),
         ]))
         .unwrap()
@@ -1130,6 +1135,8 @@ fn a_settings_draft_replaces_what_it_names_and_a_wrong_shape_rejects_it_whole() 
     assert_eq!(saved.main_device, "default");
     assert_eq!(saved.close_action, CloseAction::Exit);
     assert!(saved.minimize_to_taskbar);
+    assert!(saved.start_on_windows_login);
+    assert!(saved.start_minimized_to_tray);
     assert_eq!(saved.theme, Theme::Light);
     assert_eq!(h.ui.names(), ["settingsChanged"]);
 
@@ -1139,6 +1146,7 @@ fn a_settings_draft_replaces_what_it_names_and_a_wrong_shape_rejects_it_whole() 
                 ("pttKeys", json!("not a list")),
                 ("mainDeviceVolume", json!(0.9)),
                 ("closeAction", json!("boom")),
+                ("startOnWindowsLogin", json!("yes")),
                 ("theme", json!("neon")),
             ]))
         })
@@ -1155,6 +1163,23 @@ fn a_settings_draft_replaces_what_it_names_and_a_wrong_shape_rejects_it_whole() 
         CloseAction::Exit
     );
     assert_eq!(h.storage.load_settings().unwrap().theme, Theme::Light);
+
+    // `minimize`, the third answer a version before this one gave a close, is read from a
+    // profile as the two flags; the window does not send it any more.
+    let error = h
+        .run(|core| {
+            core.save_settings(draft(&[
+                ("closeAction", json!("minimize")),
+                ("mainDeviceVolume", json!(0.9)),
+            ]))
+        })
+        .unwrap_err();
+    assert!(
+        error.message.contains("one of tray, exit"),
+        "{}",
+        error.message
+    );
+    assert_eq!(h.storage.load_settings().unwrap().main_device_volume, 0.5);
 }
 
 #[test]
@@ -1184,6 +1209,328 @@ fn the_secondary_device_is_set_cleared_or_left_alone_with_its_volume() {
         vec!["settingsChanged"; 4],
         "each change is told to the window"
     );
+}
+
+/// The devices the settings name play from the next launch on, and not before: a save asks
+/// nothing of the audio engine for them, and the launch after it goes where they say.
+#[test]
+fn the_devices_of_the_settings_play_from_the_next_launch_and_not_before() {
+    let mut h = Harness::with(vec![board("board", vec![sound("a")])]);
+    let launch =
+        |slots: usize| format!("audio.play_batch 1 copy(ies) on {slots} device(s), looped=false");
+
+    // A new profile: the system default, and no secondary device.
+    h.run(|core| core.play("a", false));
+    assert!(h.log.lines().contains(&launch(1)));
+
+    // The window saves what its lists picked, by the id of each device.
+    h.log.clear();
+    h.run(|core| {
+        core.save_settings(draft(&[
+            ("mainDevice", json!("headphones")),
+            ("secondaryDevice", json!("cable")),
+        ]))
+        .unwrap()
+    });
+    let saved = h.storage.load_settings().unwrap();
+    assert_eq!(
+        (saved.main_device.as_str(), saved.secondary_device.as_str()),
+        ("headphones", "cable")
+    );
+    // Nothing is asked of the audio engine for the devices — the loop flag alone, as for any
+    // change: what plays goes on where it started.
+    assert_eq!(asked_of_audio(&h), ["audio.set_loop false"]);
+
+    // The next launch goes to both.
+    h.run(|core| core.play("a", false));
+    assert!(h.log.lines().contains(&launch(2)));
+
+    // The secondary output switched off from the window: the next launch goes to the main
+    // device alone.
+    h.log.clear();
+    h.run(|core| {
+        core.save_settings(draft(&[("secondaryDevice", json!(""))]))
+            .unwrap()
+    });
+    assert_eq!(asked_of_audio(&h), ["audio.set_loop false"]);
+    h.run(|core| core.play("a", false));
+    assert!(h.log.lines().contains(&launch(1)));
+}
+
+/// What was asked of the audio engine, in order.
+fn asked_of_audio(h: &Harness) -> Vec<String> {
+    h.log
+        .lines()
+        .into_iter()
+        .filter(|line| line.starts_with("audio."))
+        .collect()
+}
+
+#[test]
+fn the_zoom_is_saved_with_a_draft_and_refused_outside_the_range_of_the_window() {
+    let mut h = Harness::new();
+
+    h.run(|core| {
+        core.save_settings(draft(&[("zoomFactor", json!(1.5))]))
+            .unwrap()
+    });
+    assert_eq!(h.storage.load_settings().unwrap().zoom_factor, 1.5);
+
+    // The whole draft is refused, the field of its own that is right included.
+    for wrong in [json!(7), json!(0.01), json!("big"), json!(null)] {
+        let error = h
+            .run(|core| {
+                core.save_settings(draft(&[
+                    ("zoomFactor", wrong.clone()),
+                    ("theme", json!("light")),
+                ]))
+            })
+            .unwrap_err();
+        assert_eq!(error.code, error_code::IPC_UNKNOWN, "{wrong}");
+        assert!(
+            error.message.contains("a zoom between 0.2 and 2"),
+            "{}",
+            error.message
+        );
+    }
+    assert_eq!(h.app.settings().zoom_factor, 1.5);
+    assert_eq!(h.app.settings().theme, Theme::Dark);
+}
+
+#[test]
+fn a_handover_is_waited_for_by_its_own_request() {
+    let h = Harness::new();
+    let app = &h.app;
+    let first = app.request_handover();
+    let second = app.request_handover();
+    assert_eq!((first, second), (1, 2));
+
+    // Nothing answered yet: the wait ends with its timeout.
+    assert!(!app.wait_for_handover(first, Duration::from_millis(1)));
+
+    // The first request is answered: who asked for it goes on, who asked for the second waits.
+    app.handed_over(first);
+    assert!(app.wait_for_handover(first, Duration::from_secs(5)));
+    assert!(!app.wait_for_handover(second, Duration::from_millis(1)));
+
+    // The answer comes from another thread, as it does from the window: it wakes the wait.
+    let answering = Arc::clone(app);
+    let thread = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(20));
+        answering.handed_over(second);
+    });
+    assert!(app.wait_for_handover(second, Duration::from_secs(5)));
+    thread.join().unwrap();
+
+    // An answer that comes again, or to a request nobody waits for any more, is no harm.
+    app.handed_over(second);
+    assert!(app.wait_for_handover(first, Duration::from_secs(5)));
+    assert!(app.wait_for_handover(second, Duration::from_secs(5)));
+}
+
+// =====================================================================================
+// The window that leaves, and the exit
+// =====================================================================================
+
+#[test]
+fn the_close_and_the_minimize_go_by_their_own_lists_of_the_settings() {
+    // The two lists the settings page offers are independent: of the ×, whether the
+    // application stays in its tray or ends; of the "−", whether the window stays on the
+    // taskbar or goes to the tray. All four combinations are there to be set.
+    for (close, taskbar) in [
+        (CloseAction::Tray, false),
+        (CloseAction::Tray, true),
+        (CloseAction::Exit, false),
+        (CloseAction::Exit, true),
+    ] {
+        let settings = SettingsData {
+            close_action: close,
+            minimize_to_taskbar: taskbar,
+            ..SettingsData::default()
+        };
+        // The × goes by its list alone, the "−" by its own: a close that keeps the
+        // application no longer minimizes on the taskbar, and a minimize says nothing of
+        // the close.
+        assert_eq!(
+            on_close(&settings),
+            if close == CloseAction::Exit {
+                OnClose::Exit
+            } else {
+                OnClose::Tray
+            },
+            "{settings:?}"
+        );
+        assert_eq!(
+            on_minimize(&settings),
+            if taskbar {
+                OnMinimize::Taskbar
+            } else {
+                OnMinimize::Tray
+            },
+            "{settings:?}"
+        );
+    }
+}
+
+#[test]
+fn a_window_that_leaves_for_the_tray_does_not_end_the_application() {
+    let h = Harness::new();
+    let app = &h.app;
+    // The cross, with the tray chosen: the window is on its way out, and a close that comes
+    // again meanwhile is not another leaving.
+    assert!(app.begin_unload());
+    assert!(!app.begin_unload());
+    // Asked for while on its way, from the tray: made again once it is gone.
+    app.request_reopen();
+
+    // Gone. What it still recorded is ended, and the flag of the unloading is taken away with
+    // it: from here on `is_unloading` says nothing of the way the window went.
+    assert_eq!(window_gone(app), AfterWindowGone::Tray { reopen: true });
+    assert!(h
+        .log
+        .lines()
+        .contains(&"input.stop_all_recording".to_owned()));
+    assert!(!app.is_unloading());
+    assert!(!app.take_reopen(), "the ask went along with the answer");
+
+    // The runtime asks to end the process the moment its last window is destroyed, right after
+    // `Destroyed`. That is the window's leaving and nothing else: not let through, and nothing
+    // stopped — the application stays, in its tray.
+    assert_eq!(exit_requested(app, None), ExitVerdict::Prevent);
+    assert!(!app.is_shutting_down());
+    assert!(!h.log.lines().contains(&"control.stop".to_owned()));
+    // Asked for again right after, it is not the leaving any more: an exit to stop for.
+    assert_eq!(exit_requested(app, None), ExitVerdict::Stop);
+
+    // "Close" of the tray with no window open — what `shutdown::coordinate` begins with. Once:
+    // a second ask changes nothing, and ends nothing before the stop is over.
+    assert!(app.begin_shutdown());
+    assert!(!app.begin_shutdown());
+    assert_eq!(window_gone(app), AfterWindowGone::Stopping);
+    // A request without a code that comes while it stops is not let through either.
+    assert_eq!(exit_requested(app, None), ExitVerdict::Prevent);
+    // Stopped: the application ends the process itself, and that is let through.
+    assert_eq!(exit_requested(app, Some(0)), ExitVerdict::Release);
+}
+
+#[test]
+fn a_window_gone_for_good_ends_the_application_and_the_exit_waits_for_the_stop() {
+    let h = Harness::new();
+    let app = &h.app;
+    // Destroyed with no unloading under way, as a close of the system takes a window: the
+    // application ends with it.
+    assert_eq!(window_gone(app), AfterWindowGone::Exit);
+
+    // The exit asked for after it stops the engines first, whoever asks: the runtime, for its
+    // last window, or the application's own `exit`.
+    assert_eq!(exit_requested(app, None), ExitVerdict::Stop);
+    assert_eq!(exit_requested(app, Some(0)), ExitVerdict::Stop);
+
+    // The stop began (`shutdown::coordinate`), and is not done yet. A request that comes
+    // meanwhile is not let through: the process ends once the engines are stopped, and not
+    // before.
+    assert!(app.begin_shutdown());
+    assert_eq!(exit_requested(app, None), ExitVerdict::Prevent);
+    assert_eq!(window_gone(app), AfterWindowGone::Stopping);
+    // Stopped: let through.
+    assert_eq!(exit_requested(app, Some(0)), ExitVerdict::Release);
+}
+
+#[test]
+fn the_window_is_made_once_however_many_ask_for_it_at_once() {
+    let h = Harness::new();
+    let app = &h.app;
+    // The tray, a second copy of the application, and the way back from the tray can ask while
+    // the window is being made: the one makes it, the others find it made.
+    assert!(app.begin_create());
+    assert!(!app.begin_create());
+    app.end_create();
+    assert!(app.begin_create());
+}
+
+#[test]
+fn a_profile_of_an_older_version_opens_with_the_two_flags_of_the_close() {
+    for (saved, close, taskbar) in [
+        // Before the close had an answer of its own: `minToTray` said both ways of leaving.
+        (r#"{ "minToTray": true }"#, CloseAction::Tray, false),
+        (r#"{ "minToTray": false }"#, CloseAction::Exit, true),
+        // The third answer of a version before this one: both flags on.
+        (r#"{ "closeAction": "minimize" }"#, CloseAction::Tray, true),
+        // With the tray, the saved flag of the taskbar says what becomes of the window.
+        (
+            r#"{ "closeAction": "tray", "minimizeToTaskbar": true }"#,
+            CloseAction::Tray,
+            true,
+        ),
+        (
+            r#"{ "closeAction": "tray", "minimizeToTaskbar": false }"#,
+            CloseAction::Tray,
+            false,
+        ),
+        // With the end, the flag is kept for the "−" button and for the tray chosen again.
+        (
+            r#"{ "closeAction": "exit", "minimizeToTaskbar": false }"#,
+            CloseAction::Exit,
+            false,
+        ),
+        (
+            r#"{ "closeAction": "exit", "minimizeToTaskbar": true }"#,
+            CloseAction::Exit,
+            true,
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = Storage::new(dir.path());
+        std::fs::create_dir_all(storage.dir()).unwrap();
+        std::fs::write(storage.settings_path(), saved).unwrap();
+
+        let profile = load_profile(&storage);
+
+        assert!(
+            profile.problems.is_empty(),
+            "{saved}: {:?}",
+            profile.problems
+        );
+        assert_eq!(profile.settings.close_action, close, "{saved}");
+        assert_eq!(profile.settings.minimize_to_taskbar, taskbar, "{saved}");
+        // A profile that says nothing of starting with Windows starts neither way.
+        assert!(!profile.settings.start_on_windows_login, "{saved}");
+        assert!(!profile.settings.start_minimized_to_tray, "{saved}");
+
+        // Saved as the two flags, which come back the same after a restart.
+        storage.save_settings(&profile.settings).unwrap();
+        let again = load_profile(&storage).settings;
+        assert_eq!(
+            (again.close_action, again.minimize_to_taskbar),
+            (close, taskbar),
+            "{saved}"
+        );
+        assert!(!again.start_on_windows_login, "{saved}");
+        assert!(!again.start_minimized_to_tray, "{saved}");
+    }
+}
+
+#[test]
+fn the_ways_of_starting_with_windows_survive_a_restart_through_the_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let storage = Storage::new(dir.path());
+    std::fs::create_dir_all(storage.dir()).unwrap();
+    std::fs::write(
+        storage.settings_path(),
+        r#"{ "startOnWindowsLogin": true, "startMinimizedToTray": true }"#,
+    )
+    .unwrap();
+
+    let profile = load_profile(&storage);
+    assert!(profile.problems.is_empty(), "{:?}", profile.problems);
+    assert!(profile.settings.start_on_windows_login);
+    assert!(profile.settings.start_minimized_to_tray);
+
+    // Saved again, and the next start finds them as they were.
+    storage.save_settings(&profile.settings).unwrap();
+    let again = load_profile(&storage).settings;
+    assert!(again.start_on_windows_login);
+    assert!(again.start_minimized_to_tray);
 }
 
 #[test]
@@ -1274,7 +1621,12 @@ fn a_change_whose_save_fails_is_undone_without_a_toggle_that_came_in_the_meantim
         });
     }));
     let error = h
-        .run(|core| core.set_settings(true, |settings| settings.main_device_volume = 0.25))
+        .run(|core| {
+            core.set_settings(true, |settings| {
+                settings.main_device_volume = 0.25;
+                settings.zoom_factor = 2.0;
+            })
+        })
         .unwrap_err();
     h.core.before_settings_save = None;
 
@@ -1282,6 +1634,7 @@ fn a_change_whose_save_fails_is_undone_without_a_toggle_that_came_in_the_meantim
     assert!(matches!(error, CoreError::Io(_)), "{error}");
     assert_eq!(h.storage.load_settings().unwrap().main_device_volume, 1.0);
     assert_eq!(h.app.settings().main_device_volume, 1.0);
+    assert_eq!(h.app.settings().zoom_factor, 1.0);
     // The toggle of the hotkey, which the change did not touch, stands.
     assert_ne!(
         h.app

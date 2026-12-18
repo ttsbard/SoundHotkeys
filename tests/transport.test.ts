@@ -23,7 +23,9 @@ describe("the contract", () => {
 	});
 
 	test("gives every action but the window's own a command of the backend", () => {
-		const windowActions = ["minimize", "toggleMaximizedState", "close", "startWindowDrag", "zoomIncrement", "zoomSet", "zoomGet", "zoomReset"];
+		// The × of the title bar is no window API: what it does is the setting's, and the
+		// backend says it.
+		const windowActions = ["minimize", "toggleMaximizedState", "startWindowDrag", "zoomIncrement", "zoomSet", "zoomGet", "zoomReset"];
 		expect(Object.keys(commandNames).sort()).toEqual(actionsKeys.filter(name => !windowActions.includes(name)).sort());
 		// A command is in snake_case, named after its action as a rule: what `#[tauri::command]`s
 		// answer to.
@@ -106,6 +108,14 @@ describe("the mock", () => {
 		expect(Object.keys(ru.messages).filter(key => /\.(few|many)$/.test(key)).sort())
 			.toEqual(["groups.delete.entries.few", "groups.delete.entries.many", "sounds.adding.few", "sounds.adding.many"]);
 	});
+
+	test("is made with the zoom of the settings, as the window is; nothing sets it for that", async () => {
+		expect(await new MockTransport().actions.zoomGet()).toBe(1);
+		expect(await new MockTransport({ settings: { zoomFactor: 1.5 } }).actions.zoomGet()).toBe(1.5);
+		// Out of the range of the window: at its edge.
+		expect(await new MockTransport({ settings: { zoomFactor: 5 } }).actions.zoomGet()).toBe(2);
+		expect(new MockTransport({ settings: { zoomFactor: 1.5 } }).callsTo("zoomSet")).toHaveLength(0);
+	});
 });
 
 describe("the commands of the backend", () => {
@@ -164,7 +174,6 @@ describe("the transport inside Tauri", () => {
 		const windowApi: TauriWindowLike = {
 			minimize: vi.fn(async () => undefined),
 			toggleMaximize: vi.fn(async () => undefined),
-			close: vi.fn(async () => undefined),
 			startDragging: vi.fn(async () => undefined),
 			isMaximized: vi.fn(async () => false),
 			onResized: vi.fn(async (handler: () => void) => { resized = handler; return () => undefined; }),
@@ -185,13 +194,17 @@ describe("the transport inside Tauri", () => {
 
 		transport.actions.minimize();
 		transport.actions.toggleMaximizedState();
-		transport.actions.close();
 		transport.actions.startWindowDrag();
 		await Promise.resolve();
 		expect(tauri.windowApi.minimize).toHaveBeenCalledTimes(1);
 		expect(tauri.windowApi.toggleMaximize).toHaveBeenCalledTimes(1);
-		expect(tauri.windowApi.close).toHaveBeenCalledTimes(1);
 		expect(tauri.windowApi.startDragging).toHaveBeenCalledTimes(1);
+
+		// The × of the title bar is no window API any more: what it does is the setting's,
+		// and the backend says it.
+		transport.actions.close();
+		await Promise.resolve();
+		expect(tauri.invoke).toHaveBeenCalledWith("close_main_window", undefined);
 	});
 
 	test("routes what the backend emits to the sink, under the name of the event", async () => {
@@ -256,6 +269,33 @@ describe("the transport inside Tauri", () => {
 		void transport.actions.zoomReset();
 		await Promise.resolve();
 		expect(await transport.actions.zoomGet()).toBe(1);
+	});
+
+	test("starts from the zoom the window was made with, which the first content tells", async () => {
+		const tauri = fakeTauri();
+		const content = {
+			settings: { locale: "en", zoomFactor: 1.5 }, soundboards: [], initialPlayables: [],
+			shouldShowChangelog: false, audioDevices: [], playingInstances: [],
+		};
+		tauri.invoke.mockResolvedValue(content);
+		const transport = new TauriTransport(tauri.api);
+		await transport.getInitialContent();
+
+		// The shell set the webview's scale when it made the window: the page is not asked to.
+		expect(await transport.actions.zoomGet()).toBe(1.5);
+		expect(tauri.webviewApi.setZoom).not.toHaveBeenCalled();
+		// The shortcuts step on from it.
+		void transport.actions.zoomIncrement(0.1);
+		await Promise.resolve();
+		expect(await transport.actions.zoomGet()).toBeCloseTo(1.6);
+		expect(tauri.webviewApi.setZoom).toHaveBeenLastCalledWith(expect.closeTo(1.6, 10));
+
+		// A profile that has no zoom: at 100%, as a webview starts.
+		const plain = { ...content, settings: { locale: "en" } };
+		tauri.invoke.mockResolvedValue(plain);
+		const fresh = new TauriTransport(tauri.api);
+		await fresh.getInitialContent();
+		expect(await fresh.actions.zoomGet()).toBe(1);
 	});
 
 	test("asks again for the first content while the backend is still setting up", async () => {

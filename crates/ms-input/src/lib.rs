@@ -48,7 +48,8 @@ fn dispatch_key(
 ) {
     // The tracker hears of every key all the same, so it never loses the keys held or the
     // modifiers; only what the combinations set off is held back.
-    let suppressed = recorder.is_active() || text_input_active.load(Ordering::Acquire);
+    let recorder_active = recorder.is_active();
+    let suppressed = recorder_active || text_input_active.load(Ordering::Acquire);
     let handled = hook::lock_tracker(tracker).handle_with_recording(key, suppressed);
     // Escape, as it goes down under a session, gives the session up: the key is what cancels
     // a recording with, and no part of one. Only a press does — the repeat of an Escape held
@@ -132,15 +133,27 @@ impl Win32Input {
         hook::lock_tracker(&self.tracker).set_process_keys_on_release(process_keys_on_release);
     }
 
-    /// Ends the recording session, whichever it is: for a window that goes away before its
-    /// recorder asks for its own session to end.
+    /// Ends every recording session: for a window that goes away before its recorder asks for
+    /// its own session to end.
     pub fn stop_all_recording(&self) {
         self.recorder.stop_all();
+    }
+
+    pub fn debug_counters() -> (u64, u64, u64) {
+        #[cfg(target_os = "windows")]
+        {
+            hook::platform::debug_counters()
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            (0, 0, 0)
+        }
     }
 
     /// Stops the keyboard hook and waits for its threads. Keys pressed from here on set nothing
     /// off; the push to talk keeps working. A hook that is stopped already is left alone.
     pub fn stop(&mut self) {
+        self.stop_all_recording();
         if let Some(mut hook) = self.hook.take() {
             hook.stop();
         }
@@ -192,6 +205,16 @@ mod tests {
         RawKey {
             vk,
             extended: false,
+            down,
+        }
+    }
+
+    /// The key as the hook reports it with the extended flag (`LLKHF_EXTENDED`): Numpad
+    /// Enter, and the right Control and Alt.
+    fn key_extended(vk: u32, down: bool) -> RawKey {
+        RawKey {
+            vk,
+            extended: true,
             down,
         }
     }
@@ -764,6 +787,107 @@ mod tests {
         parts.dispatch(key(0x23, true));
         parts.dispatch(key(0x23, false));
         assert_eq!(parts.log.take(), ["action StopSounds"]);
+    }
+
+    #[test]
+    fn records_numpad_enter_and_right_modifiers() {
+        // Right Ctrl + Right Shift is the hotkey of stopSounds. The keys go down by the
+        // virtual-key codes and extended flags the low-level hook reports: the right ones
+        // record under their own codes, and Numpad Enter apart from Return.
+        let mut settings = SettingsData::default();
+        settings
+            .quick_action_keys
+            .insert(ActionName::StopSounds, vec![3613, 54]);
+        let parts = Parts::start(&settings);
+
+        parts.recorder.start();
+        parts.dispatch(key(0xA2, true)); // Left Control goes down
+        parts.dispatch(key_extended(0xA3, true)); // Right Control goes down
+        parts.dispatch(key_extended(0x0D, true)); // Numpad Enter goes down
+        parts.dispatch(key(0xA1, true)); // Right Shift goes down
+        parts.dispatch(key_extended(0xA5, true)); // Right Alt goes down
+        assert_eq!(
+            parts.log.take(),
+            [
+                "recorded [29]",
+                "recorded [29, 3613]",
+                "recorded [29, 3613, 3612]",
+                "recorded [29, 3613, 3612, 54]",
+                "recorded [29, 3613, 3612, 54, 3640]",
+            ]
+        );
+
+        // Every key comes up the way it went down, and the last one ends the session with
+        // the whole combination.
+        parts.dispatch(key(0xA2, false));
+        parts.dispatch(key_extended(0xA5, false));
+        parts.dispatch(key_extended(0x0D, false));
+        parts.dispatch(key(0xA1, false));
+        parts.dispatch(key_extended(0xA3, false));
+        assert_eq!(
+            parts.log.take(),
+            ["recorded [29, 3613, 3612, 54, 3640] (done)"]
+        );
+
+        // The session is over: Right Ctrl + Right Shift is the hotkey it is bound as, and
+        // the extended keys of it are no other key's.
+        parts.dispatch(key_extended(0xA3, true));
+        parts.dispatch(key(0xA1, true));
+        assert_eq!(parts.log.take(), ["action StopSounds"]);
+        parts.dispatch(key(0xA1, false));
+        parts.dispatch(key_extended(0xA3, false));
+        assert!(parts.log.take().is_empty());
+    }
+
+    #[test]
+    fn cancel_with_held_modifiers_fires_no_hotkey_on_release() {
+        // Ctrl+Space is the hotkey of stopSounds. Escape goes down while both are held under
+        // a session: the session is given up, and the keys coming up after — completing the
+        // combination on release, even — set nothing off. The next press is the hotkey again.
+        for process_keys_on_release in [false, true] {
+            let mut settings = SettingsData {
+                process_keys_on_release,
+                ..SettingsData::default()
+            };
+            settings
+                .quick_action_keys
+                .insert(ActionName::StopSounds, vec![29, 57]);
+            let parts = Parts::start(&settings);
+            let how = format!("processKeysOnRelease = {process_keys_on_release}");
+
+            let session = parts.recorder.start();
+            parts.dispatch(key(0x11, true)); // Ctrl goes down
+            parts.dispatch(key(0x20, true)); // Space goes down
+            assert_eq!(
+                parts.log.take(),
+                ["recorded [29]", "recorded [29, 57]"],
+                "{how}"
+            );
+
+            // Escape goes down: the session is given up with the keys still held.
+            parts.dispatch(key(0x1B, true));
+            assert_eq!(
+                parts.log.take(),
+                [format!("recording {session} given up")],
+                "{how}"
+            );
+
+            // The keys come up after the cancel: in the release mode the first of them
+            // completes the combination for the hotkeys, and it is still no hotkey of
+            // theirs — the press was the recording's.
+            parts.dispatch(key(0x20, false));
+            parts.dispatch(key(0x11, false));
+            parts.dispatch(key(0x1B, false));
+            assert!(parts.log.take().is_empty(), "{how}");
+
+            // The next press is the hotkey again.
+            parts.dispatch(key(0x11, true));
+            parts.dispatch(key(0x20, true));
+            parts.dispatch(key(0x20, false));
+            parts.dispatch(key(0x11, false));
+            assert_eq!(parts.log.take(), ["action StopSounds"], "{how}");
+            assert!(parts.log.take().is_empty(), "{how}");
+        }
     }
 
     #[test]

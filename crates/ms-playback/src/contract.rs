@@ -525,6 +525,50 @@ fn a_launch_hands_the_audio_engine_what_it_needs() {
     );
 }
 
+/// Where a launch plays is read from the settings at each launch: the output devices picked in
+/// the settings play from the next launch on, and from the one after a change again.
+#[test]
+fn the_devices_of_a_launch_are_read_from_the_settings_at_each_launch() {
+    let random = ScriptedRandom::new();
+    let mut app = start(vec![sound(A)], &random, Options::default());
+    app.engine
+        .play(&app.boards, A, false)
+        .expect("the launch starts");
+    assert_eq!(
+        app.audio.batches()[0].targets,
+        OutputTargets::from_settings(&SettingsData::default())
+    );
+
+    // Another main device, and a secondary one, each with a volume of its own.
+    let mut settings = SettingsData {
+        main_device: "headphones".to_owned(),
+        main_device_volume: 0.6,
+        secondary_device: "cable".to_owned(),
+        secondary_device_volume: 0.3,
+        ..SettingsData::default()
+    };
+    app.engine.set_settings(&settings);
+    app.engine
+        .play(&app.boards, A, false)
+        .expect("the launch starts");
+    assert_eq!(
+        app.audio.batches()[1].targets,
+        OutputTargets::from_settings(&settings)
+    );
+
+    // The secondary device switched off: the next launch goes to the main one alone.
+    settings.secondary_device = String::new();
+    app.engine.set_settings(&settings);
+    app.engine
+        .play(&app.boards, A, false)
+        .expect("the launch starts");
+    assert_eq!(
+        app.audio.batches()[2].targets,
+        OutputTargets::from_settings(&settings)
+    );
+    assert!(app.audio.batches()[2].targets.secondary.is_none());
+}
+
 #[test]
 fn a_refused_batch_unwinds_the_launch() {
     let random = ScriptedRandom::new();

@@ -185,6 +185,11 @@ app_events! {
     KeyRecordingProgress => "keyRecordingProgress" (KeyRecordingArgs),
     CurrentSoundboardChanged => "currentSoundboardChanged" (SoundboardData),
     ZoomFactorChanged => "zoomFactorChanged" (f64),
+    /// The window is about to go away, to the tray or with the application: what it still
+    /// holds that is not saved is to be saved now, and `flush_completed` said when it is, with
+    /// the number this carries (`window::flush` of the application). Sent to the window from
+    /// there, not through the channel of the core.
+    FlushRequested => "flushRequested" (u64),
     /// The copies of a launch, with their instance ids.
     Play => "play" (PlayArgs),
     /// The last instance of a playable stopped playing.
@@ -313,6 +318,7 @@ mod tests {
                 children: Vec::new(),
             }),
             AppEvent::ZoomFactorChanged(1.25),
+            AppEvent::FlushRequested(7),
             AppEvent::Play(PlayArgs {
                 data: crate::playback::PlayData {
                     sounds: vec![AudioLaunchItem {
@@ -375,6 +381,7 @@ mod tests {
             "keyRecordingProgress",
             "currentSoundboardChanged",
             "zoomFactorChanged",
+            "flushRequested",
             "play",
             "stop",
             "playing",
@@ -465,7 +472,7 @@ mod tests {
             json!({
                 "settingsChanged": {
                     "closeAction": "tray",
-                    "minimizeToTaskbar": false,
+                    "minimizeToTaskbar": true,
                     "mainDevice": "default",
                     "secondaryDevice": "",
                     "mainDeviceVolume": 1,

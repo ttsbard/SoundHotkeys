@@ -85,8 +85,8 @@ export type PlaybackEvent =
 export const locales = ["en", "ru"] as const;
 export type Locale = (typeof locales)[number];
 
-/** What a close of the window does: the cross of the title bar and Alt+F4. */
-export type CloseAction = "tray" | "minimize" | "exit";
+/** What the × of the title bar does. */
+export type CloseAction = "tray" | "exit";
 
 /** The colors of the interface. The attribute of the root element is what `vars.css` goes by
  * (`src/renderer/util/theme.ts`); a profile saved without it is dark. */
@@ -94,11 +94,20 @@ export const themes = ["dark", "light"] as const;
 export type Theme = (typeof themes)[number];
 
 export interface ISettingsData {
-	/** What a close of the window (the cross of the title bar, Alt+F4) does. */
+	/** What the × of the title bar does: `"exit"` ends the application; `"tray"` leaves it in
+	 * its tray with the window gone, and the tray icon brings the window back. `Alt+F4` and
+	 * the close of the system always end the application, whatever this says. */
 	closeAction: CloseAction,
-	/** Whether minimizing keeps the window on the taskbar. Without it the window goes to the
-	 * tray instead, and only the tray is left of it. */
+	/** Whether a minimized window stays on the taskbar: what the `−` button does. Without it
+	 * the window goes to the tray instead, and only the tray is left of it. */
 	minimizeToTaskbar: boolean,
+	/** Whether SoundHotkeys starts when the user signs into Windows. It is an entry of the
+	 * registry of the current user; the backend writes it as this is saved, and a registry
+	 * that refuses is an error of the save. */
+	startOnWindowsLogin: boolean,
+	/** Whether such a start begins with the window hidden, the tray alone. It acts only with
+	 * `startOnWindowsLogin`; a start by hand always shows the window. */
+	startMinimizedToTray: boolean,
 	mainDevice: string,
 	secondaryDevice: string,
 	mainDeviceVolume: number,
@@ -125,6 +134,11 @@ export interface ISettingsData {
 	/** The colors of the interface: dark by default, or light. Applied at startup, on the
 	 * window that comes back from the tray, and on every save. */
 	theme: Theme,
+	/** The zoom of the main window, the factor of its webview, between 0.2 and 2. Left out
+	 * while it is 1, and absent in a profile of an older version: the window is then made at
+	 * 100%. Saved like any other setting, so that the window is made again with it — from the
+	 * tray, or after a start. */
+	zoomFactor?: number,
 }
 
 export type OptionalSettings = Optional<ISettingsData>;

@@ -5,7 +5,7 @@
  */
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
-import { byText, click, mountApp, one, raise, settle, type MockTransport } from "./helpers/app";
+import { click, mountApp, one, raise, settle, type MockTransport } from "./helpers/app";
 import KeyRecorder from "../src/renderer/elements/keyRecorder";
 
 let app!: MockTransport;
@@ -113,7 +113,7 @@ describe("a key recorder", () => {
 
 		// What a test starts from is given back.
 		raise("windowFocusChanged", true);
-		click(byText<HTMLElement>(`${settingsForm} .settings-footer button`, "Close"));
+		click(one(`${settingsForm} .settings-back`));
 		await settle();
 	});
 });

@@ -5,12 +5,14 @@
 //! * `commands`: the Tauri commands, one for each command of `src/transport/commands.ts`.
 //! * `events`, `event_loop`, `ipc`: the channel everything goes through, and the events and the
 //!   errors of the window.
-//! * `window`, `tray`, `shutdown`, `single_instance`: the shell. The window is destroyed when
-//!   the application goes to the tray, the tray brings it back, and the exit stops the engines
-//!   in the order the fork's `before-quit` had.
+//! * `window`, `tray`, `shutdown`, `single_instance`, `autostart`: the shell. The window is
+//!   destroyed when the application goes to the tray, the tray brings it back, and the exit
+//!   stops the engines in the order the fork's `before-quit` had. The autostart is the entry
+//!   of the registry that starts the application with Windows.
 //!
 //! [`run`] builds the application and returns once it exited.
 
+mod autostart;
 mod commands;
 mod event_loop;
 mod events;
@@ -41,6 +43,7 @@ use ms_core::ports::AudioBackend;
 use ms_library::storage::Storage;
 
 use crate::events::ChannelSink;
+use crate::shutdown::ExitVerdict;
 use crate::state::{App, Core, DeadControl, DeadInput, HotkeyControl, Problem, ProblemKind};
 
 /// Builds and runs the application. Returns once it exited.
@@ -134,14 +137,19 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("Tauri could not be built")
         .run(move |handle, event| {
-            if let tauri::RunEvent::ExitRequested { api, .. } = event {
-                // Every exit stops the engines first, wherever it is asked from: the tray, the
-                // last window closed, or the system. One that already began goes through.
-                if starting.is_shutting_down() {
-                    return;
+            if let tauri::RunEvent::ExitRequested { code, api, .. } = event {
+                // Whoever asks for the exit, the engines are stopped first: the tray, the last
+                // window, or the system. One that already began goes through. Kept from going
+                // through, and nothing stopped for it, is the exit the runtime asks for when
+                // the window only left for the tray (`shutdown::exit_requested`).
+                match shutdown::exit_requested(&starting, code) {
+                    ExitVerdict::Release => {}
+                    ExitVerdict::Prevent => api.prevent_exit(),
+                    ExitVerdict::Stop => {
+                        api.prevent_exit();
+                        shutdown::start(handle.clone());
+                    }
                 }
-                api.prevent_exit();
-                shutdown::start(handle.clone());
             }
         });
 }

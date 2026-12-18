@@ -42,6 +42,20 @@ static DROPPED_KEYS: AtomicU64 = AtomicU64::new(0);
 /// Key events the hook left alone because they were injected.
 static IGNORED_INJECTED: AtomicU64 = AtomicU64::new(0);
 
+/// Key events seen by `keyboard_proc`.
+static SEEN_KEYS: AtomicU64 = AtomicU64::new(0);
+
+/// Key events received by the dispatcher thread.
+static DISPATCHED_KEYS: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn debug_counters() -> (u64, u64, u64) {
+    (
+        SEEN_KEYS.load(Ordering::Relaxed),
+        DROPPED_KEYS.load(Ordering::Relaxed),
+        DISPATCHED_KEYS.load(Ordering::Relaxed),
+    )
+}
+
 /// Whether Windows currently considers the virtual key for `keycode` pressed. Used to prune
 /// keys whose `KEYUP` was missed (for example due to UIPI or focus changes).
 pub(crate) fn is_key_down(keycode: u32) -> bool {
@@ -72,7 +86,12 @@ fn enqueue_key(key: RawKey) {
         return;
     };
     if let Err(TrySendError::Full(_)) = sender.try_send(key) {
-        DROPPED_KEYS.fetch_add(1, Ordering::Relaxed);
+        let dropped = DROPPED_KEYS.fetch_add(1, Ordering::Relaxed) + 1;
+        // Throttled: the procedure runs at every key of the system, so the warning goes out
+        // at the first drop and then once per power of two, and never says what the key was.
+        if dropped.is_power_of_two() {
+            log::warn!("The key queue is full: {dropped} key events dropped so far");
+        }
     }
 }
 
@@ -89,6 +108,7 @@ unsafe extern "system" fn keyboard_proc(n_code: i32, w_param: WPARAM, l_param: L
             _ => None,
         };
         if let Some(down) = down {
+            SEEN_KEYS.fetch_add(1, Ordering::Relaxed);
             if let Some(key) = RawKey::from_hook(
                 kb_struct.vkCode,
                 kb_struct.flags.0,
@@ -144,6 +164,9 @@ unsafe fn run_hook_thread(report: mpsc::Sender<Result<u32, String>>) {
             SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_proc), module, 0)
                 .map_err(|error| format!("SetWindowsHookExW failed: {error}"))
         });
+    if let Err(error) = &installed {
+        log::error!("{error}; the keyboard hook does not start");
+    }
 
     // The report may arrive after start() stopped listening: the thread exits all the same.
     let _ = report.send(match &installed {
@@ -195,7 +218,12 @@ fn shut_down(
         }
     }
 
-    let dropped = DROPPED_KEYS.swap(0, Ordering::Relaxed);
+    // The hook's last word on what it saw; the drops of this run do not carry into the next.
+    let (seen, dropped, dispatched) = debug_counters();
+    log::info!(
+        "The keyboard hook stopped (thread_id={thread_id:?}, seen={seen}, dispatched={dispatched}, dropped={dropped})"
+    );
+    DROPPED_KEYS.store(0, Ordering::Relaxed);
     if dropped > 0 {
         log::warn!(
             "{dropped} key events were dropped: the dispatcher thread did not take them in time"
@@ -235,6 +263,7 @@ impl KeyboardHook {
             // The loop ends when stop() takes the sender out of the channel, after the keys
             // queued before that are dealt with.
             while let Ok(key) = key_rx.recv() {
+                DISPATCHED_KEYS.fetch_add(1, Ordering::Relaxed);
                 dispatch(&mut listener, key);
             }
         });

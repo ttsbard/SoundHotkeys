@@ -99,13 +99,9 @@ if (-not (Test-Path $markerFile)) {
     Set-Content -LiteralPath $markerFile -Value "soundhotkeys" -Encoding ASCII
 }
 
-Write-Step "Building frontend (npm run build)..."
-& npm run build
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
 if ($Mode -eq 'debug') {
-    Write-Step "Building debug binary (cargo build -p soundhotkeys)..."
-    & cargo build -p soundhotkeys
+    Write-Step "Building debug binary (cargo tauri build --debug --no-bundle)..."
+    & cargo tauri build --debug --no-bundle
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     $exe = Join-Path $effectiveTarget 'debug\SoundHotkeys.exe'
     Write-Ok "Done: $exe"

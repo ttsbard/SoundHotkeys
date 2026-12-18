@@ -131,6 +131,8 @@ export async function start(transport: Transport): Promise<void> {
 	const content = await transport.getInitialContent();
 	latestSettings = content.settings;
 	latestDevices = content.audioDevices;
+	// What every change of the settings starts from, before the backend tells of them.
+	settingsForm.note(content.settings);
 	// The colors go over before anything else is shown: the profile of the window, which is
 	// created anew when it comes back from the tray, decides them.
 	applyTheme(content.settings.theme);
@@ -418,6 +420,8 @@ function addElementListeners(): void {
 		if (quitAppButton) quitAppButton.title = t("app.quit");
 	});
 	settingsForm.onClosed.addHandler(() => panelRight.classList.remove("settings-open"));
+	// The lists of the devices could not be filled: the form asks for them again.
+	settingsForm.onRetryDevices.addHandler(() => { void loadDevices(); });
 
 	//#endregion
 }
@@ -477,30 +481,40 @@ function showSoundsAddFailed(failures: string[]): void {
 //#region Settings
 
 /** Shows the settings in place of the soundboard. The form is filled with what is saved,
- * and with the devices as they are now. */
+ * and with the devices as the window listed them last. */
 async function openSettings(): Promise<void> {
 	closeActionPanels();
 	panelRight.classList.add("settings-open");
-	// The form is shown at once, with the devices listed when the window loaded: a hotkey can be
-	// recorded before the devices answer.
+	// The form is shown at once, with the devices the window has: a hotkey can be recorded
+	// before the devices answer.
 	settingsForm.open(latestSettings, latestDevices, languages);
-	const gen = settingsForm.generation;
+	await loadDevices();
+}
+
+/** Asks for the devices as they are now, for the opening that is shown: when it opens, and
+ * again from its notice when the listing failed. The answer fills the lists, and the cache the
+ * next opening starts from. The answer of an opening that ended is dropped before it touches
+ * either — the form was left and opened again meanwhile — so that a late one never replaces
+ * what a newer one listed. A listing that fails is said by the form, which offers to ask again. */
+async function loadDevices(): Promise<void> {
+	const generation = settingsForm.generation;
 	try {
-		latestDevices = await window.actions.getAudioDevices();
-		// Only for the opening that asked: closed and opened again meanwhile, it is not this one.
-		settingsForm.updateDevices(latestDevices, gen);
+		const devices = await window.actions.getAudioDevices();
+		if (generation !== settingsForm.generation) return;
+		latestDevices = devices;
+		settingsForm.updateDevices(devices, generation);
 	} catch (error) {
-		// The devices listed when the window loaded will do.
+		if (generation !== settingsForm.generation) return;
+		// The devices listed before will do.
 		console.warn(describeCommandError(error));
+		settingsForm.devicesFailed(generation);
 	}
 }
 
 function handleSettingsChanged(settings: ISettingsData): void {
 	latestSettings = settings;
-	// The theme follows what was saved, wherever it was saved — unless the settings form is
-	// open on a pick of its own: the preview of that pick holds until it is saved or dropped,
-	// even when the telling itself (a looping hotkey, say) says nothing of the theme.
-	applyTheme(settingsForm.previewedTheme ?? settings.theme);
+	// The theme is the settings form's from the start on: it colors the window with the theme
+	// its list shows, wherever that was saved (`settingsForm.ts`, `showTheme`).
 	// The language follows what was saved, wherever it was saved (the settings form, the tray).
 	if (settings.locale !== getLocale()) void switchLanguage(settings.locale);
 	// The rest is what the window shows already, unless it changed from elsewhere.

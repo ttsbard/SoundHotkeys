@@ -195,6 +195,9 @@ impl AudioEngine {
 
     /// Makes sure the devices of a launch are open. `Err` when the main one is not, and the
     /// default one in its place is not either.
+    ///
+    /// The devices are looked at here, launch by launch, and nowhere else: the devices the
+    /// settings come to name are opened by the next launch, not by the change itself.
     fn open_devices(&self, targets: &OutputTargets) -> Result<(), CoreError> {
         if self.devices_are_current(targets) {
             return Ok(());
@@ -542,7 +545,9 @@ impl Host {
         }
     }
 
-    /// Puts a freshly opened device on a slot, in place of whatever was there.
+    /// Puts a freshly opened device on a slot, in place of whatever was there. The copies that
+    /// play on the slot go on on the new device from where they are: a position is the mixer's,
+    /// not the stream's, and the stream that takes over renders the same bus.
     fn replace(&mut self, bus: usize, requested_id: String, exact: bool, output: OpenedOutput) {
         let format = output.format;
         let open = OpenDevice {
@@ -817,6 +822,18 @@ mod tests {
                 matches!(event, PlaybackEvent::Ended { instance_id } if instance_id.as_str() == instance)
             })
         })
+    }
+
+    /// Where a copy is, in milliseconds.
+    fn position_of(engine: &AudioEngine, instance: &str) -> u64 {
+        engine
+            .shared
+            .lock()
+            .mixer
+            .progress()
+            .find(|track| track.instance_id.as_str() == instance)
+            .expect("the copy plays")
+            .position_ms
     }
 
     /// What the reports say, one line each.
@@ -1199,6 +1216,80 @@ mod tests {
         let state = engine.shared.lock();
         assert!(state.devices[SECONDARY].is_none());
         assert!(!state.mixer.is_bus_active(SECONDARY));
+    }
+
+    /// The main device is changed while a copy plays, and the next launch opens the new one:
+    /// the copy is not started over and not stopped — it goes on on the new device from where
+    /// it was.
+    #[test]
+    fn a_device_swapped_by_a_launch_carries_the_copies_playing_over_from_where_they_are() {
+        let (engine, sink, devices) = engine();
+        // Five seconds, on the device "first".
+        let sound = sound(5000, 8192);
+        engine
+            .play_batch(vec![item("long", sound.path())], on_main("first"), false)
+            .unwrap();
+        waited_for(|| (engine.cache.len() == 1).then_some(()));
+        for _ in 0..100 {
+            callback(&engine, MAIN);
+        }
+        assert_eq!(position_of(&engine, "long"), 1000);
+
+        // Another main device, and a sound launched: the launch is what opens the devices, so
+        // the new one takes the slot over...
+        engine
+            .play_batch(vec![item("next", sound.path())], on_main("second"), false)
+            .unwrap();
+        assert_eq!(
+            devices.calls(),
+            [(MAIN, "first".to_owned()), (MAIN, "second".to_owned())]
+        );
+        let state = engine.shared.lock();
+        let open = state.devices[MAIN]
+            .as_ref()
+            .expect("a device is open on the main slot");
+        assert!(open.exact && open.requested_id == "second");
+        drop(state);
+
+        // ...and the copy that played on the old one goes on on the new one from where it was.
+        callback(&engine, MAIN);
+        assert_eq!(position_of(&engine, "long"), 1010);
+        assert_eq!(position_of(&engine, "next"), 10);
+        assert!(!describe(&reports(&sink)).contains(&"ended long".to_owned()));
+    }
+
+    /// The secondary device is switched off while a copy plays on both, and the next launch
+    /// takes it off: the copy is over on that output alone, and goes on on the main one.
+    #[test]
+    fn a_secondary_device_taken_off_by_a_launch_leaves_its_copies_on_the_main_one() {
+        let (engine, _sink, _devices) = engine();
+        let sound = sound(1000, 8192);
+        let both = OutputTargets::new(device("first"), Some(device("mic")));
+        engine
+            .play_batch(vec![item("copy", sound.path())], both, false)
+            .unwrap();
+        waited_for(|| (engine.cache.len() == 1).then_some(()));
+        // Both devices play the copy, as they do at once.
+        for _ in 0..50 {
+            callback(&engine, MAIN);
+            callback(&engine, SECONDARY);
+        }
+        assert_eq!(position_of(&engine, "copy"), 500);
+
+        // No secondary device any more, and a sound launched: the device is taken off...
+        engine
+            .play_batch(vec![item("next", sound.path())], on_main("first"), false)
+            .unwrap();
+        let state = engine.shared.lock();
+        assert!(state.devices[SECONDARY].is_none());
+        assert!(!state.mixer.is_bus_active(SECONDARY));
+        assert!(state.mixer.has_track("copy"));
+        drop(state);
+
+        // ...and the copy goes on on the main one, from where it is; nothing plays there anymore.
+        assert!(callback(&engine, SECONDARY).iter().all(|s| *s == 0.0));
+        callback(&engine, MAIN);
+        assert_eq!(position_of(&engine, "copy"), 510);
     }
 
     #[test]

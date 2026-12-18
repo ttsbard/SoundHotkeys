@@ -33,7 +33,7 @@ const openSettings = async (): Promise<void> => {
 	await settle();
 };
 const closeSettings = async (): Promise<void> => {
-	click(byText<HTMLElement>(`${form} .settings-footer button`, "Close"));
+	click(one(`${form} .settings-back`));
 	await settle();
 };
 
@@ -100,19 +100,18 @@ describe("the devices listed while the settings are open", () => {
 		expect(keysOf(ptt)).toEqual(["F13"]);
 		expect(ptt.keys).toEqual([]);
 
-		// The last key comes back up: the recording ends by itself, and the field has it.
+		// The last key comes back up: the recording ends by itself, the field has it, and it is
+		// saved — with nothing else asked of the user.
 		const [progress] = app.sentEvents("keyRecordingProgress");
 		reportRecording(progress!.uuid, [91, 107], "completed");
 		await settle();
 		expect(ptt.classList.contains("recording")).toBe(false);
 		expect(ptt.keys).toEqual([91, 107]);
 		expect(keysOf(ptt)).toEqual(["F13", "F24"]);
-
-		byText<HTMLElement>(`${form} .settings-footer button`, "Save").click();
-		await settle();
-		expect(isOpen()).toBe(false);
-		expect(app.callsTo("saveSettings")[0]![0]).toMatchObject({ pttKeys: [91, 107] });
+		expect(isOpen()).toBe(true);
+		expect(app.callsTo("saveSettings")).toEqual([[{ pttKeys: [91, 107] }]]);
 		expect(app.savedSettings().pttKeys).toEqual([91, 107]);
+		await closeSettings();
 	});
 
 	test("what was picked meanwhile is kept when the listing still has it, and falls back when it does not", async () => {
@@ -150,6 +149,7 @@ describe("the devices listed while the settings are open", () => {
 		await closeSettings();
 
 		const again = holdDevices();
+		app.clearHistory();
 		await openSettings();
 		choose(nth(`${form} ms-dropdown`, 2), "Speakers");
 		choose(nth(`${form} ms-dropdown`, 3), "CABLE Input");
@@ -161,11 +161,11 @@ describe("the devices listed while the settings are open", () => {
 		expect(selected(nth(`${form} ms-dropdown`, 3))).toBe("CABLE Input");
 		expect(app.callsTo("setSecondaryDevice")).toHaveLength(0);
 
-		// The pick is what gets saved, not what was saved before.
-		byText<HTMLElement>(`${form} .settings-footer button`, "Save").click();
-		await settle();
-		expect(isOpen()).toBe(false);
-		expect(app.callsTo("saveSettings")[0]![0]).toMatchObject({ mainDevice: "default", secondaryDevice: "CABLE Input" });
+		// What is saved is what was picked, as it was picked: the list showing the system
+		// default for a device that is gone writes nothing over the pick.
+		expect(app.callsTo("saveSettings")).toEqual([[{ mainDevice: "Speakers" }]]);
+		expect(app.savedSettings()).toMatchObject({ mainDevice: "Speakers", secondaryDevice: "CABLE Input" });
+		await closeSettings();
 	});
 
 	test("a listing for an opening that ended is ignored", async () => {
@@ -376,8 +376,11 @@ describe("one physical key under two key names", () => {
 
 	beforeEach(async () => {
 		vi.restoreAllMocks();
-		// A window of its own, whatever the test before left open.
+		// A window of its own, whatever the test before left open, and with the fields as they
+		// start: the form saves a recording as it ends, and the field is to start empty.
 		if (isOpen()) await closeSettings();
+		window.actions.saveSettings({ pttKeys: [], quickActionKeys: {} });
+		await settle();
 		await openSettings();
 	});
 
@@ -406,9 +409,10 @@ describe("one physical key under two key names", () => {
 		expect(keysOf(recorder)).toEqual(["Numpad 1", "Num Lock"]);
 		expect(recorded).toHaveBeenCalledTimes(1);
 		expect(recorded).toHaveBeenCalledWith({ keys: [79, 69], previousKeys: [] });
-		// The session ended by itself on the backend: the window closes nothing and saves nothing.
+		// The session ended by itself on the backend: the window closes nothing, and what it
+		// recorded is saved, with nothing else asked of the user.
 		expect(app.callsTo("stopKeyRecordingSession")).toHaveLength(0);
-		expect(app.callsTo("saveSettings")).toHaveLength(0);
+		expect(app.callsTo("saveSettings")).toEqual([[{ quickActionKeys: { stopSounds: [79, 69] } }]]);
 	});
 
 	test("without a hook the webview itself ends the story on the keyup of End, and closes session s", async () => {

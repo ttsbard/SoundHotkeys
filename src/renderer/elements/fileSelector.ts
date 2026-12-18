@@ -4,16 +4,26 @@ export default class FileSelector extends HTMLElement {
     readonly hint: string;
     readonly type: "folder" | "sound";
 
+    /** Raised when the user changed the value: entered one and let go of the field, or picked
+     * one in the dialog of the system. Setting `value` from code raises nothing. */
     get onValueChanged(): ExposedEvent<string> { return this._onValueChanged.expose(); }
     private _onValueChanged = new Event<string>();
 
     private _value = "";
+    /** The path the field holds: the last one the user entered or let go of, or the one set
+     * from code. */
     get value(): string {
         return this._value;
     }
     set value(v: string) {
         this._value = v;
         if (this.isConnected) this.inputElement.value = v;
+    }
+
+    /** What the field shows right now: a path still being typed included, which is not the
+     * value until the user enters it or lets go of the field. */
+    get text(): string {
+        return this.inputElement.value;
     }
 
     private inputElement!: HTMLInputElement;
@@ -55,11 +65,15 @@ export default class FileSelector extends HTMLElement {
             const paths = await window.actions.browseSounds();
             if (paths.length > 0) {
                 this.value = paths[0]!;
+                this._onValueChanged.raise(this.value);
             }
         }
         else {
             const path = await window.actions.browseFolder();
-            if (path) this.value = path;
+            if (path) {
+                this.value = path;
+                this._onValueChanged.raise(this.value);
+            }
         }
     }
 
