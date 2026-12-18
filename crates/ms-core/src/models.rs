@@ -68,8 +68,8 @@ pub enum GroupBusyPolicy {
     SkipWhenPlaying,
 }
 
-/// Language of the interface, saved as the last field of `Settings.json`. A profile without
-/// it, or with a value that is not known, is English (`docs/roadmaps/004-localization.md`).
+/// Language of the interface, saved in `Settings.json`. A profile without it, or with a
+/// value that is not known, is English (`docs/roadmaps/004-localization.md`).
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, Default,
 )]
@@ -78,6 +78,36 @@ pub enum Locale {
     #[default]
     En,
     Ru,
+}
+
+/// The colors of the interface, saved in `Settings.json` (`05-ui.md` §6). A profile without
+/// it, or with a value that is not known, is dark.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, Default,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    #[default]
+    Dark,
+    Light,
+}
+
+impl Theme {
+    /// The code stored in the settings and understood by `vars.css`.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Dark => "dark",
+            Self::Light => "light",
+        }
+    }
+
+    /// The theme a saved value stands for; anything but a known code is dark.
+    fn parse(value: Option<&str>) -> Self {
+        match value {
+            Some("light") => Self::Light,
+            _ => Self::Dark,
+        }
+    }
 }
 
 impl Locale {
@@ -137,8 +167,11 @@ impl ActionName {
     /// Whether the action is on in a new profile (`actionDefaults`, where `null` means off).
     pub const fn default_state(self) -> bool {
         match self {
-            Self::ToggleKeybinds | Self::ToggleSoundOverlap => true,
-            Self::StopSounds | Self::PlayRandomSound | Self::ToggleSoundLooping => false,
+            Self::ToggleKeybinds => true,
+            Self::StopSounds
+            | Self::PlayRandomSound
+            | Self::ToggleSoundOverlap
+            | Self::ToggleSoundLooping => false,
         }
     }
 }
@@ -479,11 +512,26 @@ pub struct GroupProgress {
 /// A field that is missing, `null` or of the wrong type falls back to its default, like in the
 /// fork's `Settings.convert()`, so a profile of an older version loads as it is. For the same
 /// reason the type cannot carry a partial update coming from the UI.
+/// What a close of the window does: the cross of the title bar and Alt+F4.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CloseAction {
+    /// The window goes to the tray, and the application stays.
+    Tray,
+    /// The window is minimized to the taskbar, and the application stays.
+    Minimize,
+    /// The application ends, tray included.
+    Exit,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SettingsData {
-    /// Close to the tray instead of quitting.
-    pub min_to_tray: bool,
+    /// What a close of the window (the cross of the title bar, Alt+F4) does.
+    pub close_action: CloseAction,
+    /// Whether minimizing keeps the window on the taskbar. When it does not, the window goes
+    /// to the tray instead, and only the tray is left of it.
+    pub minimize_to_taskbar: bool,
     /// Id of the main output device; `"default"` is the system default one.
     pub main_device: String,
     /// Id of the secondary output device; empty when every sound plays on the main one only.
@@ -520,13 +568,16 @@ pub struct SettingsData {
     pub quick_action_states: BTreeMap<ActionName, bool>,
     /// The language of the interface. Profiles saved before it existed are English.
     pub locale: Locale,
+    /// The colors of the interface. Profiles saved before it existed are dark.
+    pub theme: Theme,
 }
 
 impl Default for SettingsData {
     /// A new profile: the defaults of the fork's `Settings` constructor.
     fn default() -> Self {
         Self {
-            min_to_tray: true,
+            close_action: CloseAction::Tray,
+            minimize_to_taskbar: false,
             main_device: "default".to_owned(),
             secondary_device: String::new(),
             main_device_volume: 1.0,
@@ -544,6 +595,7 @@ impl Default for SettingsData {
             quick_action_keys: BTreeMap::new(),
             quick_action_states: default_quick_action_states(),
             locale: Locale::default(),
+            theme: Theme::default(),
         }
     }
 }
@@ -587,8 +639,13 @@ impl SettingsData {
 
     /// The transcription of `Settings.convert()`.
     fn from_json(data: &Map<String, Value>) -> Self {
+        // A profile of an older version has neither of the two settings that replaced
+        // `minToTray`, whose two answers said both ways of leaving: to the tray when it was
+        // on, a quit and a plain minimize when it was off.
+        let min_to_tray = boolean(data, "minToTray").unwrap_or(true);
         Self {
-            min_to_tray: boolean(data, "minToTray").unwrap_or(true),
+            close_action: close_action(data, min_to_tray),
+            minimize_to_taskbar: boolean(data, "minimizeToTaskbar").unwrap_or(!min_to_tray),
             main_device: string(data, "mainDevice").unwrap_or("default").to_owned(),
             secondary_device: string(data, "secondaryDevice")
                 .unwrap_or_default()
@@ -611,6 +668,7 @@ impl SettingsData {
             quick_action_keys: quick_action_keys(data),
             quick_action_states: quick_action_states(data),
             locale: Locale::parse(string(data, "locale")),
+            theme: Theme::parse(string(data, "theme")),
         }
     }
 }
@@ -717,13 +775,75 @@ pub struct ContainerSortedArgs {
     pub items_uuids: Vec<String>,
 }
 
-/// The keys pressed so far in a running key recording session (`KeyRecordingArgs`).
+/// The keys pressed so far in a running key recording session (`KeyRecordingArgs`): what is
+/// down while the session runs, and the one report that ends it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KeyRecordingArgs {
     /// The id of the recording session.
     pub uuid: String,
+    /// The keys of the recording: what is down while the session runs and what the first
+    /// release latched once the keys came back up (`completed`). Empty when the session was
+    /// given up (`cancelled`).
     pub combination: Vec<u32>,
+    /// Whether this is the final report of a session that recorded its keys: the port ends a
+    /// session by itself once every key of the recording has come back up.
+    #[serde(default)]
+    pub completed: bool,
+    /// Whether this is the final report of a session that was given up instead, keeping
+    /// nothing: an Escape went down under it, or it was stopped — by its recorder, by a window
+    /// that lost the focus or went away, or by a session that started over it.
+    #[serde(default)]
+    pub cancelled: bool,
+}
+
+impl KeyRecordingArgs {
+    /// Whether this report ends the session. A session has exactly one such report, completed
+    /// or cancelled, and reports nothing after it.
+    pub fn is_end(&self) -> bool {
+        self.completed || self.cancelled
+    }
+
+    /// The final report of the session `uuid`, which was given up: it keeps nothing.
+    pub fn given_up(uuid: &str) -> Self {
+        Self {
+            uuid: uuid.to_owned(),
+            combination: Vec::new(),
+            completed: false,
+            cancelled: true,
+        }
+    }
+}
+
+/// A key recording session as the input engine started it: what `start_key_recording_session`
+/// answers the window.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeyRecordingSession {
+    /// The id of the session: what its `keyRecordingProgress` events carry, and what ends it.
+    pub session_id: String,
+    /// Whether the keyboard hook reports the keys of the session. Without a hook no key is
+    /// reported: the window reads them off its own keyboard events, and ends the session by
+    /// its id all the same.
+    pub hook_available: bool,
+}
+
+impl KeyRecordingSession {
+    /// A session the keyboard hook reports the keys of.
+    pub fn tracked(session_id: impl Into<String>) -> Self {
+        Self {
+            session_id: session_id.into(),
+            hook_available: true,
+        }
+    }
+
+    /// A session no hook reports, under a fresh id of its own.
+    pub fn untracked() -> Self {
+        Self {
+            session_id: new_uuid(),
+            hook_available: false,
+        }
+    }
 }
 
 // =====================================================================================
@@ -807,6 +927,18 @@ fn string<'a>(data: &'a Map<String, Value>, key: &str) -> Option<&'a str> {
 
 fn boolean(data: &Map<String, Value>, key: &str) -> Option<bool> {
     data.get(key).and_then(Value::as_bool)
+}
+
+/// Reads `closeAction`; without one that names one of the three, what the older `minToTray`
+/// said of both ways of leaving stands.
+fn close_action(data: &Map<String, Value>, min_to_tray: bool) -> CloseAction {
+    match string(data, "closeAction") {
+        Some("tray") => CloseAction::Tray,
+        Some("minimize") => CloseAction::Minimize,
+        Some("exit") => CloseAction::Exit,
+        _ if min_to_tray => CloseAction::Tray,
+        _ => CloseAction::Exit,
+    }
 }
 
 fn number(data: &Map<String, Value>, key: &str) -> Option<f64> {
@@ -1378,7 +1510,8 @@ mod tests {
         assert_eq!(
             settings,
             SettingsData {
-                min_to_tray: false,
+                close_action: CloseAction::Exit,
+                minimize_to_taskbar: true,
                 main_device: "default".to_owned(),
                 secondary_device: "{0.0.0.00000000}.{1a2b3c4d-5e6f-4a7b}".to_owned(),
                 main_device_volume: 1.0,
@@ -1405,6 +1538,7 @@ mod tests {
                     (ActionName::ToggleSoundLooping, true),
                 ]),
                 locale: Locale::En,
+                theme: Theme::Dark,
             }
         );
         assert!(settings.action_is_on(ActionName::ToggleSoundLooping));
@@ -1416,22 +1550,28 @@ mod tests {
     fn settings_without_locale_are_english() {
         let settings: SettingsData = serde_json::from_str(SETTINGS_JSON).unwrap();
         assert_eq!(settings.locale, Locale::En);
+        assert_eq!(settings.theme, Theme::Dark);
 
-        // Saving adds the field, last, and changes nothing else.
-        let end = SETTINGS_JSON
-            .trim_end()
-            .strip_suffix('}')
-            .unwrap()
-            .trim_end();
+        // Saving translates `minToTray` into the two settings that replaced it, adds the
+        // locale and the theme fields, last, and changes nothing else.
+        let translated = SETTINGS_JSON.replace(
+            "    \"minToTray\": false,\n",
+            "    \"closeAction\": \"exit\",\n    \"minimizeToTaskbar\": true,\n",
+        );
+        let end = translated.trim_end().strip_suffix('}').unwrap().trim_end();
         assert_eq!(
             to_pretty_json(&settings),
-            format!("{end},\n    \"locale\": \"en\"\n}}")
+            format!("{end},\n    \"locale\": \"en\",\n    \"theme\": \"dark\"\n}}")
         );
 
-        // A profile that already has the field comes out byte for byte as it went in.
-        let russian = SETTINGS_JSON.replace("\n}", ",\n    \"locale\": \"ru\"\n}");
+        // A profile of this version comes out byte for byte as it went in.
+        let russian = translated.replace(
+            "\n}",
+            ",\n    \"locale\": \"ru\",\n    \"theme\": \"light\"\n}",
+        );
         let settings: SettingsData = serde_json::from_str(&russian).unwrap();
         assert_eq!(settings.locale, Locale::Ru);
+        assert_eq!(settings.theme, Theme::Light);
         assert_eq!(to_pretty_json(&settings), russian);
 
         // A value that is not known is English.
@@ -1447,6 +1587,34 @@ mod tests {
                 Locale::En
             );
         }
+    }
+
+    #[test]
+    fn theme_defaults_to_dark_and_a_known_value_round_trips() {
+        // A profile of an older version has no theme.
+        let settings: SettingsData = serde_json::from_str(SETTINGS_JSON).unwrap();
+        assert_eq!(settings.theme, Theme::Dark);
+
+        // A value that is not known is dark.
+        for unknown in [
+            json!({ "theme": "system" }),
+            json!({ "theme": "LIGHT" }),
+            json!({ "theme": 7 }),
+            json!({ "theme": null }),
+        ] {
+            assert_eq!(
+                serde_json::from_value::<SettingsData>(unknown)
+                    .unwrap()
+                    .theme,
+                Theme::Dark
+            );
+        }
+
+        // What the window saves is what comes back.
+        let light: SettingsData = serde_json::from_value(json!({ "theme": "light" })).unwrap();
+        assert_eq!(light.theme, Theme::Light);
+        assert_eq!(serde_json::to_value(light.theme).unwrap(), "light");
+        assert_eq!(serde_json::to_value(Theme::Dark).unwrap(), "dark");
     }
 
     #[test]
@@ -1498,9 +1666,72 @@ mod tests {
     }
 
     #[test]
+    fn sound_overlap_is_off_unless_the_profile_turns_it_on() {
+        // A new profile has the overlap off.
+        let fresh = SettingsData::default();
+        assert!(!fresh.action_is_on(ActionName::ToggleSoundOverlap));
+        assert!(fresh.action_is_on(ActionName::ToggleKeybinds));
+
+        // A flags object without the action, as a version before it saved, has it off too.
+        let without: SettingsData = serde_json::from_value(json!({
+            "quickActionStates": { "toggleKeybinds": true }
+        }))
+        .unwrap();
+        assert!(without.action_is_on(ActionName::ToggleKeybinds));
+        assert!(!without.action_is_on(ActionName::ToggleSoundOverlap));
+
+        // An explicit answer is kept either way, also under the name of the older versions.
+        for (saved, expected) in [(true, true), (false, false)] {
+            let current: SettingsData = serde_json::from_value(json!({
+                "quickActionStates": { "toggleSoundOverlap": saved }
+            }))
+            .unwrap();
+            assert_eq!(
+                current.action_is_on(ActionName::ToggleSoundOverlap),
+                expected
+            );
+
+            let old_name: SettingsData =
+                serde_json::from_value(json!({ "overlapSounds": saved })).unwrap();
+            assert_eq!(
+                old_name.action_is_on(ActionName::ToggleSoundOverlap),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn min_to_tray_of_an_older_version_says_both_ways_of_leaving() {
+        // With it on, both the close and the minimize went to the tray.
+        let to_tray: SettingsData = serde_json::from_value(json!({ "minToTray": true })).unwrap();
+        assert_eq!(to_tray.close_action, CloseAction::Tray);
+        assert!(!to_tray.minimize_to_taskbar);
+
+        // With it off, a close ended the application and a minimize was a plain one.
+        let no_tray: SettingsData = serde_json::from_value(json!({ "minToTray": false })).unwrap();
+        assert_eq!(no_tray.close_action, CloseAction::Exit);
+        assert!(no_tray.minimize_to_taskbar);
+
+        // What the new settings say wins over what the old one did.
+        let explicit: SettingsData = serde_json::from_value(json!({
+            "minToTray": true, "closeAction": "exit", "minimizeToTaskbar": true
+        }))
+        .unwrap();
+        assert_eq!(explicit.close_action, CloseAction::Exit);
+        assert!(explicit.minimize_to_taskbar);
+
+        // A value that is not one of the three falls back on `minToTray` as well.
+        let broken: SettingsData =
+            serde_json::from_value(json!({ "minToTray": false, "closeAction": "boom" })).unwrap();
+        assert_eq!(broken.close_action, CloseAction::Exit);
+        assert!(broken.minimize_to_taskbar);
+    }
+
+    #[test]
     fn malformed_settings_fall_back_to_defaults() {
         let settings: SettingsData = serde_json::from_value(json!({
             "minToTray": "yes",
+            "closeAction": 42,
             "mainDevice": 1,
             "selectedSoundboard": -1,
             "latestLogViewed": 1.5,
@@ -1517,7 +1748,10 @@ mod tests {
             "quickActionStates": { "stopSounds": "on", "toggleKeybinds": false, "playNoises": true }
         }))
         .unwrap();
-        assert!(settings.min_to_tray);
+        // Both broken settings fall back on what `minToTray` said, and that one is broken too:
+        // a new profile's answers, which are the tray and the tray for a minimize.
+        assert_eq!(settings.close_action, CloseAction::Tray);
+        assert!(!settings.minimize_to_taskbar);
         assert_eq!(settings.main_device, "default");
         assert_eq!(settings.selected_soundboard, 0);
         assert_eq!(settings.latest_log_viewed, 0);
@@ -1678,6 +1912,11 @@ mod tests {
                 locale
             );
         }
+        for (theme, name) in [(Theme::Dark, "dark"), (Theme::Light, "light")] {
+            assert_eq!(theme.as_str(), name);
+            assert_eq!(serde_json::to_value(theme).unwrap(), name);
+            assert_eq!(serde_json::from_value::<Theme>(json!(name)).unwrap(), theme);
+        }
         // An action is its name, the key it has in the saved quick action objects.
         for action in ActionName::ALL {
             assert_eq!(serde_json::to_value(action).unwrap(), action.as_str());
@@ -1697,6 +1936,7 @@ mod tests {
             ]
         );
         assert!(ActionName::ToggleKeybinds.default_state());
+        assert!(!ActionName::ToggleSoundOverlap.default_state());
         assert!(!ActionName::ToggleSoundLooping.default_state());
 
         assert_eq!(
@@ -1739,5 +1979,70 @@ mod tests {
         assert!(!fresh.base.uuid.is_empty());
         assert_eq!(fresh.base.volume, 1.0);
         assert!(serde_json::from_value::<SoundData>(json!("airhorn.mp3")).is_err());
+    }
+
+    #[test]
+    fn a_recording_report_ends_its_session_one_way_or_the_other() {
+        let report = |completed, cancelled| KeyRecordingArgs {
+            uuid: "session".to_owned(),
+            combination: vec![42],
+            completed,
+            cancelled,
+        };
+        assert!(
+            !report(false, false).is_end(),
+            "a report while the session runs"
+        );
+        assert!(
+            report(true, false).is_end(),
+            "every key of the recording came back up"
+        );
+        assert!(report(false, true).is_end(), "the session was given up");
+
+        // What the window reads.
+        let given_up = serde_json::to_value(report(false, true)).unwrap();
+        assert_eq!(
+            given_up,
+            json!({ "uuid": "session", "combination": [42], "completed": false, "cancelled": true })
+        );
+
+        // A report from before the outcomes were written down ends nothing.
+        let old: KeyRecordingArgs =
+            serde_json::from_value(json!({ "uuid": "session", "combination": [42] })).unwrap();
+        assert!(!old.is_end());
+
+        // The final report of a session that was given up keeps nothing.
+        let given_up = KeyRecordingArgs::given_up("session");
+        assert_eq!(given_up.uuid, "session");
+        assert!(given_up.combination.is_empty());
+        assert!(given_up.cancelled && given_up.is_end());
+    }
+
+    #[test]
+    fn a_session_says_whether_the_hook_reports_its_keys() {
+        let tracked = KeyRecordingSession::tracked("session");
+        assert!(tracked.hook_available);
+        assert_eq!(
+            serde_json::to_value(&tracked).unwrap(),
+            json!({ "sessionId": "session", "hookAvailable": true })
+        );
+
+        // A session no hook reports has an id of its own, a random UUID like any other.
+        let untracked = KeyRecordingSession::untracked();
+        assert!(!untracked.hook_available);
+        let session_id = untracked.session_id.clone();
+        assert!(
+            Uuid::parse_str(&session_id).is_ok_and(|uuid| uuid.get_version_num() == 4),
+            "the id is a random UUID, like `randomUUID()`"
+        );
+        assert_ne!(
+            KeyRecordingSession::untracked().session_id,
+            session_id,
+            "no two sessions share an id"
+        );
+        assert_eq!(
+            serde_json::to_value(&untracked).unwrap(),
+            json!({ "sessionId": session_id, "hookAvailable": false })
+        );
     }
 }

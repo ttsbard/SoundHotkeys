@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use ms_core::models::{ActionName, SettingsData, SoundboardData};
+use ms_core::models::{ActionName, KeyRecordingSession, SettingsData, SoundboardData};
 use ms_core::ports::{CoreError, EventSink, InputBackend};
 use ms_input::{HotkeyHandler, HotkeyTarget, Win32Input};
 
@@ -84,7 +84,7 @@ impl InputBackend for SharedInput {
         self.lock().release_ptt(handle);
     }
 
-    fn start_recording(&self) -> Result<String, CoreError> {
+    fn start_recording(&self) -> Result<KeyRecordingSession, CoreError> {
         self.lock().start_recording()
     }
 
@@ -94,6 +94,10 @@ impl InputBackend for SharedInput {
 
     fn stop_all_recording(&self) {
         self.lock().stop_all_recording();
+    }
+
+    fn set_text_input_active(&self, active: bool) {
+        self.lock().set_text_input_active(active);
     }
 }
 

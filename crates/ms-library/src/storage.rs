@@ -525,7 +525,7 @@ pub(crate) mod test_hooks {
 
 #[cfg(test)]
 mod tests {
-    use ms_core::models::{GroupMode, PlayableNode, SoundData};
+    use ms_core::models::{CloseAction, GroupMode, PlayableNode, SoundData};
     use serde_json::json;
 
     use super::*;
@@ -567,6 +567,20 @@ mod tests {
             },
             linked_folder: None,
             children,
+        }
+    }
+
+    /// The playable bound to a combination, the way a profile of the fork holds one.
+    fn with_keys(node: PlayableNode, keys: &[u32]) -> PlayableNode {
+        match node {
+            PlayableNode::Sound(mut data) => {
+                data.base.keys = keys.to_vec();
+                PlayableNode::Sound(data)
+            }
+            PlayableNode::Group(mut data) => {
+                data.base.keys = keys.to_vec();
+                PlayableNode::Group(data)
+            }
         }
     }
 
@@ -733,7 +747,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let storage = Storage::new(dir.path());
         let settings = SettingsData {
-            min_to_tray: false,
+            close_action: CloseAction::Exit,
+            minimize_to_taskbar: true,
             main_device_volume: 0.5,
             selected_soundboard: 2,
             ptt_keys: vec![29, 57],
@@ -743,11 +758,17 @@ mod tests {
         // The first save creates the folder.
         storage.save_settings(&settings).unwrap();
 
-        // The file reads the way the fork writes it: every field, indented by four.
+        // Every field, indented by four, the two settings of the close first.
         let text = read(&storage.settings_path());
-        assert!(text.starts_with("{\n    \"minToTray\": false,\n    \"mainDevice\": \"default\","));
+        assert!(
+            text.starts_with("{\n    \"closeAction\": \"exit\",\n    \"minimizeToTaskbar\": true,\n    \"mainDevice\": \"default\","),
+            "{text}"
+        );
         assert!(text.contains("\"mainDeviceVolume\": 0.5,"), "{text}");
-        assert!(text.ends_with("    \"locale\": \"en\"\n}"), "{text}");
+        assert!(
+            text.ends_with("    \"locale\": \"en\",\n    \"theme\": \"dark\"\n}"),
+            "{text}"
+        );
         assert_eq!(storage.load_settings().unwrap(), settings);
     }
 
@@ -759,7 +780,8 @@ mod tests {
         fs::write(storage.settings_path(), LEGACY_SETTINGS).unwrap();
 
         let settings = storage.load_settings().unwrap();
-        assert!(!settings.min_to_tray);
+        assert_eq!(settings.close_action, CloseAction::Exit);
+        assert!(settings.minimize_to_taskbar);
         assert_eq!(settings.main_device_volume, 0.8);
         assert_eq!(settings.selected_soundboard, 2);
         assert_eq!(settings.sounds_location, PathBuf::from("D:\\Sounds"));
@@ -899,6 +921,43 @@ mod tests {
 
         let file = read_json(&storage.soundboards_path());
         assert_stored_board_uuids(&file["soundboards"][0], &saved);
+    }
+
+    /// A profile can hold one combination on several bindings, whatever the window does about
+    /// new ones: an older version or a hand edit wrote it, and it must come back as it is.
+    #[test]
+    fn duplicate_hotkeys_survive_a_restart_without_being_stripped() {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = Storage::new(dir.path());
+        let saved = board(
+            "BOARD-DUAL",
+            vec![
+                with_keys(sound("S-FIRST"), &[42, 38]),
+                group(
+                    "G-DUAL",
+                    GroupMode::Sequence,
+                    vec![with_keys(sound("S-SECOND"), &[42, 38])],
+                ),
+            ],
+        );
+
+        storage
+            .save_soundboards(std::slice::from_ref(&saved))
+            .unwrap();
+
+        // Restart: new models, read from disk, duplicates and all. A second restart changes
+        // nothing either: nothing is stripped on the way in or out.
+        assert_eq!(
+            storage.load_soundboards().unwrap().soundboards,
+            vec![saved.clone()]
+        );
+        assert_eq!(storage.load_soundboards().unwrap().soundboards, vec![saved]);
+
+        // The duplicates sit side by side in the file itself.
+        let file = read_json(&storage.soundboards_path());
+        let stored = &file["soundboards"][0];
+        assert_eq!(stored["sounds"][0]["keys"], json!([42, 38]));
+        assert_eq!(stored["sounds"][1]["playables"][0]["keys"], json!([42, 38]));
     }
 
     #[test]

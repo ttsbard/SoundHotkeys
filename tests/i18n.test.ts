@@ -117,7 +117,7 @@ describe("what is missing", () => {
 		const translator = new Translator("ru", { ...ru, "news.title": "", "sound.add": "" }, { ...en, "sound.add": "" });
 		expect(translator.message("news.title" as MessageKey)).toBe(en["news.title"]);
 		expect(translator.message("sound.add" as MessageKey)).toBe("sound.add");
-		expect(translator.t("keys.none")).toBe("Нет хоткея");
+		expect(translator.t("keys.none")).toBe("Не назначено");
 	});
 
 	test("is counted the English way when the language lacks the form", () => {

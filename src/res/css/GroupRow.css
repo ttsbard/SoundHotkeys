@@ -24,7 +24,15 @@ ms-grouprow .group-header:hover {
 	background-color: var(--color-light);
 }
 
-/* Activity is visible both in the expanded and the collapsed state. */
+/* Activity is visible both in the expanded and the collapsed state. The green is the accent:
+   what is written on it keeps its color in both themes. */
+ms-grouprow .group-header.playing,
+ms-grouprow .group-header.playing button,
+ms-grouprow .child-row.playing,
+ms-grouprow .child-row.playing button {
+	color: var(--color-on-accent);
+}
+
 ms-grouprow .group-header.playing {
 	background-color: var(--color-green);
 }

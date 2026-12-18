@@ -83,6 +83,17 @@ pub fn parse_path(path: String) -> Option<String> {
     paths::parse_path(&path)
 }
 
+/// A sound file in the file manager of the platform, with the file itself selected. The file
+/// has to be there: a path to nothing, as an empty one, is a failure.
+#[tauri::command]
+pub fn reveal_in_explorer(path: String) -> Result<(), CommandError> {
+    if path.is_empty() {
+        return Err(CommandError::unknown("No file path"));
+    }
+    tauri_plugin_opener::reveal_item_in_dir(std::path::Path::new(&path))
+        .map_err(CommandError::unknown)
+}
+
 /// The repository of the application, in the browser.
 #[tauri::command]
 pub fn open_repo() -> Result<(), CommandError> {

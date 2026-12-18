@@ -11,8 +11,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::models::{
-    ContainerSortedArgs, GroupProgressView, KeyRecordingArgs, PlayableNode, PlayablesAddedArgs,
-    SettingsData, SoundboardAddedArgs, SoundboardData, WindowState,
+    ContainerSortedArgs, GroupProgressView, KeyRecordingArgs, KeyRecordingSession, PlayableNode,
+    PlayablesAddedArgs, SettingsData, SoundboardAddedArgs, SoundboardData, WindowState,
 };
 use crate::playback::{
     AudioDeviceInfo, AudioLaunchItem, DeviceSlot, OutputTargets, PlayArgs, PlayableUuid,
@@ -92,16 +92,24 @@ pub trait InputBackend: Send + Sync {
     /// Lets the keys of a hold go. A handle that is not held is ignored.
     fn release_ptt(&self, handle: &str);
 
-    /// Starts a key recording session and returns its id. The keys pressed reach the UI as
-    /// `keyRecordingProgress` events until the session is stopped.
-    fn start_recording(&self) -> Result<String, CoreError>;
+    /// Starts a key recording session: its id, and whether the keyboard hook reports the keys
+    /// of it. The keys reach the UI as `keyRecordingProgress` events, and exactly one report
+    /// ends the session — as recorded once every key of the recording has come back up, or as
+    /// given up when it is stopped or an Escape goes down under it.
+    fn start_recording(&self) -> Result<KeyRecordingSession, CoreError>;
 
-    /// Ends a recording session.
+    /// Ends a recording session, which reports itself as given up. The id of a session that
+    /// was replaced, or is over already, ends nothing.
     fn stop_recording(&self, session_id: &str);
 
-    /// Ends the recording session, whichever it is: when the window that records goes away
-    /// before it asks for its own session to end.
+    /// Ends the recording session, whichever it is, which reports itself as given up: when the
+    /// window that records loses the focus or goes away before it asks for its own session to
+    /// end.
     fn stop_all_recording(&self);
+
+    /// Says whether a text field of the window has the focus. While it does, the keys the
+    /// user types are the field's, and set no hotkey off.
+    fn set_text_input_active(&self, active: bool);
 }
 
 /// Where events go: the Tauri `AppHandle::emit` in the application, a [`RecordingSink`] in
@@ -296,6 +304,8 @@ mod tests {
             AppEvent::KeyRecordingProgress(KeyRecordingArgs {
                 uuid: "session".to_owned(),
                 combination: vec![42, 57],
+                completed: false,
+                cancelled: false,
             }),
             AppEvent::CurrentSoundboardChanged(SoundboardData {
                 base: BaseData::new("Default"),
@@ -433,6 +443,19 @@ mod tests {
             json!({ "playbackEvent": { "progress": { "instanceId": "copy", "positionMs": 1500, "durationMs": 4000 } } })
         );
 
+        // A recording session that was given up ends under the same name as its keys, with
+        // nothing to keep.
+        let given_up = AppEvent::KeyRecordingProgress(KeyRecordingArgs {
+            uuid: "session".to_owned(),
+            combination: Vec::new(),
+            completed: false,
+            cancelled: true,
+        });
+        assert_eq!(
+            serde_json::to_value(&given_up).unwrap(),
+            json!({ "keyRecordingProgress": { "uuid": "session", "combination": [], "completed": false, "cancelled": true } })
+        );
+
         let settings = SettingsData {
             quick_action_states: [(ActionName::ToggleKeybinds, true)].into_iter().collect(),
             ..SettingsData::default()
@@ -441,7 +464,8 @@ mod tests {
             serde_json::to_value(AppEvent::SettingsChanged(settings)).unwrap(),
             json!({
                 "settingsChanged": {
-                    "minToTray": true,
+                    "closeAction": "tray",
+                    "minimizeToTaskbar": false,
                     "mainDevice": "default",
                     "secondaryDevice": "",
                     "mainDeviceVolume": 1,
@@ -457,7 +481,8 @@ mod tests {
                     "windowIsMaximized": false,
                     "quickActionKeys": {},
                     "quickActionStates": { "toggleKeybinds": true },
-                    "locale": "en"
+                    "locale": "en",
+                    "theme": "dark"
                 }
             })
         );
@@ -509,11 +534,12 @@ mod tests {
                 Ok("handle".to_owned())
             }
             fn release_ptt(&self, _handle: &str) {}
-            fn start_recording(&self) -> Result<String, CoreError> {
-                Ok("session".to_owned())
+            fn start_recording(&self) -> Result<KeyRecordingSession, CoreError> {
+                Ok(KeyRecordingSession::tracked("session"))
             }
             fn stop_recording(&self, _session_id: &str) {}
             fn stop_all_recording(&self) {}
+            fn set_text_input_active(&self, _active: bool) {}
         }
 
         // The engine holds the ports as `dyn` and shares them across threads.

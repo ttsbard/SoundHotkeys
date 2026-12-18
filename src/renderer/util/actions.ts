@@ -16,13 +16,15 @@ export default class Actions {
 		}
 	}
 
-	static async editPlayable(uuid: string, isGroup: boolean): Promise<void> {
+	/** `parentUuid` is the container the editor is opened from, when the caller knows it:
+	 * the editor of a sound asks its deletion confirmation with the group's name. */
+	static async editPlayable(uuid: string, isGroup: boolean, parentUuid?: string | null): Promise<void> {
 		if (isGroup) {
 			const modal = new GroupModal();
 			await modal.openForEdit(uuid);
 		} else {
 			const modal = new SoundModal();
-			await modal.openForEdit(uuid);
+			await modal.openForEdit(uuid, parentUuid);
 		}
 	}
 

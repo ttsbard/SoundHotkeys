@@ -5,13 +5,19 @@ ms-sound {
 	font-family: Roboto;
 	color: var(--color-white);
 	position: relative;
+	/* A narrow grid shrinks the cards: the title gives way before the commands do. */
+	min-width: 0;
 }
 
 ms-sound .root {
 	display: flex;
+	align-items: center;
+	gap: 2px;
 	overflow: hidden;
 	list-style: none;
 	flex-grow: 1;
+	min-width: 0;
+	padding: 2px;
 	border-radius: 4px;
 	background-color: var(--color-normalL);
 	box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12), 0 1px 2px rgba(0, 0, 0, 0.24);
@@ -21,9 +27,69 @@ ms-sound .root {
 	position: relative;
 }
 
-ms-sound .root div:hover {
+/* The commands of the card: visible before the first click, square, never squeezed. */
+ms-sound .root > button {
+	flex: 0 0 auto;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background: none;
+	border: none;
+	padding: 4px;
+	border-radius: 4px;
+	color: inherit;
+	font: inherit;
+	line-height: 1;
+	cursor: pointer;
+}
+
+ms-sound .root > button i {
+	font-size: 22px;
+	line-height: 1;
+}
+
+ms-sound .play-toggle:hover,
+ms-sound .card-menu:hover,
+ms-sound .expand:hover {
+	background-color: var(--color-lightL);
+}
+
+/* The card plays: the launch switch turns green until the sound is over. */
+ms-sound .root.playing {
+	outline: 1px solid var(--color-green);
+	outline-offset: -1px;
+}
+
+ms-sound .root.playing .play-toggle i {
+	color: var(--color-greenL);
+}
+
+/* The editable area: the name and the shortcut are one command, the editor of the sound.
+   The selector carries the class over the element, or the general rule above would win:
+   it is more specific, and the area would never grow into the row. */
+ms-sound .root > button.card-edit {
+	flex: 1 1 auto;
+	min-width: 0;
+	gap: 6px;
+	padding: 4px 8px;
+	margin: 2px;
+	text-align: left;
+}
+
+ms-sound .card-edit:hover {
 	background-color: var(--color-light);
-	box-shadow: 0 10px 16px rgba(0, 0, 0, 0.19), 0 6px 6px rgba(0, 0, 0, 0.23);
+}
+
+/* The shortcut sits before the commands of the right edge. The name gives its room away
+   first: a hundredth of the shrink is the shortcut's, so it keeps its size while any
+   name is left, and is cut with an ellipsis only when there is no name at all. Its title
+   says the whole of a combination too long for the card. */
+ms-sound .desc {
+	flex: 0 0.01 auto;
+	min-width: 0;
+	margin-left: auto;
+	font-size: 12px;
+	color: var(--color-grayL);
 }
 
 ms-sound .group-arrow {
@@ -34,15 +100,6 @@ ms-sound .group-arrow {
 	height: 10px;
 	background-color: var(--color-dark);
 	transform: rotate(45deg);
-}
-
-ms-sound ms-iconbutton:hover {
-	background-color: var(--color-lightL);
-}
-
-ms-sound .root div:active {
-	background-color: var(--color-lightL);
-	box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12), 0 1px 2px rgba(0, 0, 0, 0.24);
 }
 
 ms-sound .drag {
@@ -57,24 +114,18 @@ ms-sound span {
 	text-overflow: ellipsis;
 }
 
-ms-sound .desc {
-	font-size: 12px;
-	color: var(--color-grayL);
-	margin-top: 4px;
+/* Keyboard access on every command of the card, in either theme. */
+ms-sound .root > button:focus-visible {
+	outline: 2px solid var(--color-link);
+	outline-offset: -2px;
 }
 
-ms-sound .indicator {
-	top: -22px;
-	right: -22px;
-	width: 22px;
-	height: 22px;
-	display: block;
-	position: absolute;
-	background-color: var(--color-green);
-	transform: rotate(45deg);
-	transition: all 0.3s cubic-bezier(0.65, 0.05, 0.36, 1);
-}
-
-ms-sound .indicator:hover {
-	background-color: var(--color-greenL);
+/* Where a moved sound may go (MovePlayableModal). */
+.card-move-list {
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	max-height: 320px;
+	min-width: 220px;
+	overflow-y: auto;
 }

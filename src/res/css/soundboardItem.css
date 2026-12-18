@@ -56,9 +56,13 @@ ms-soundboard .indicator {
 
 ms-soundboard .desc {
 	color: var(--color-gray);
-	float: right;
 	font-size: 12px;
-	flex-shrink: 0;
+	/* The name of the panel goes first, and the shortcut follows: on a narrow sidebar the
+	   name gives its room away, and a combination too long is cut with an ellipsis. */
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 ms-soundboard .icon {

@@ -42,7 +42,8 @@ export const actionDefaults: ActionDefaults = {
 	playRandomSound: null,
 	toggleKeybinds: true,
 	toggleSoundLooping: false,
-	toggleSoundOverlap: true,
+	// Off: a new launch stops what is playing unless the user turns the overlap on.
+	toggleSoundOverlap: false,
 };
 
 /** Whether an action is on. An action the profile has no flag for is at its default. */

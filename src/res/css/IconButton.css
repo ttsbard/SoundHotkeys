@@ -17,6 +17,8 @@ ms-iconbutton i {
 
 ms-iconbutton.hover {
     background-color: var(--color-greenL);
+    /* The drop target is the green of the accent: its icon keeps its color in both themes. */
+    color: var(--color-on-accent);
 }
 
 ms-iconbutton:hover {
@@ -29,6 +31,8 @@ ms-iconbutton:active {
 
 ms-iconbutton.red {
     background-color: var(--color-red);
+    /* The red command is the accent: its icon keeps its color in both themes. */
+    color: var(--color-on-accent);
 }
 
 ms-iconbutton.red:hover {

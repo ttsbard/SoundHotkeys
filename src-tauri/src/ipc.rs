@@ -59,8 +59,10 @@ pub mod command {
     pub const GET_NAME_FROM_PATH: &str = "get_name_from_path";
     pub const GET_DEFAULT_MOVE_PATH: &str = "get_default_move_path";
     pub const PARSE_PATH: &str = "parse_path";
+    pub const REVEAL_IN_EXPLORER: &str = "reveal_in_explorer";
     pub const START_KEY_RECORDING_SESSION: &str = "start_key_recording_session";
     pub const STOP_KEY_RECORDING_SESSION: &str = "stop_key_recording_session";
+    pub const SET_TEXT_INPUT_ACTIVE: &str = "set_text_input_active";
     pub const GET_NEWS_HTML: &str = "get_news_html";
     pub const GET_VERSION: &str = "get_version";
     pub const PLAY: &str = "play";
@@ -125,8 +127,10 @@ pub const COMMANDS: &[&str] = &[
     command::GET_NAME_FROM_PATH,
     command::GET_DEFAULT_MOVE_PATH,
     command::PARSE_PATH,
+    command::REVEAL_IN_EXPLORER,
     command::START_KEY_RECORDING_SESSION,
     command::STOP_KEY_RECORDING_SESSION,
+    command::SET_TEXT_INPUT_ACTIVE,
     command::GET_NEWS_HTML,
     command::GET_VERSION,
     command::PLAY,

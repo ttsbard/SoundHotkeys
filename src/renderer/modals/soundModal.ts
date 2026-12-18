@@ -1,10 +1,13 @@
 import { t } from "../../i18n";
 import { presentCommandError } from "../../ipc/commandError";
-import { IImportCleanupFailure, ISoundData } from "../../shared/models/dataInterfaces";
+import { ISoundData, IImportCleanupFailure } from "../../shared/models/dataInterfaces";
+import { KeysRecordedArgs } from "../../shared/interfaces";
 import { FileSelector, InfoBalloon, KeyRecorder, Slider, TextField, Toggler } from "../elements";
-import { MessageModal, Modal } from "../modals";
+import { HotkeyConflictModal, MessageModal, Modal } from "../modals";
 import showSourceCleanupFailures from "./sourceCleanupNotice";
 import ImportAttempt from "../util/importAttempt";
+import { confirmSoundDeletion } from "../util/soundDeletion";
+import { applyReassignments, findHotkeyConflicts, HotkeyOwner } from "../util/hotkeyConflicts";
 import Utils from "../util/utils";
 
 export default class SoundModal extends Modal {
@@ -24,6 +27,16 @@ export default class SoundModal extends Modal {
 	private isInLinkedSoundboard = false;
 	private parentUuid: string | null = null;
 	private index?: number;
+	/** The bindings a "Reassign" in the conflict dialog named, to clear once this form saves.
+	 * While it does not, nothing outside the form changes: a cancelled form leaves them as they
+	 * are. A recording that ends replaces the plan, and so does a cleared field. */
+	private pendingReassignments: HotkeyOwner[] = [];
+	/** True while the conflict dialog is open on top: the editor must not react to Escape, so
+	 * the first one answers the dialog alone. */
+	private resolvingConflict = false;
+	/** True while the deletion confirmation is open on top: the editor must not react to
+	 * Escape, so the first one answers the dialog alone. */
+	private confirmingDeletion = false;
 
 	constructor() { super(false); }
 
@@ -41,13 +54,17 @@ export default class SoundModal extends Modal {
 		return this.isSaved ? this.parentUuid : null; // This is set on save.
 	}
 
-	public async openForEdit(uuid: string): Promise<void> {
+	/** Opens the editor of the sound. `parentUuid` is the container the editor is opened
+	 * from, when the caller knows it: the deletion confirmation names the group the sound
+	 * is deleted from. */
+	public async openForEdit(uuid: string, parentUuid?: string | null): Promise<void> {
 		const playable = await window.actions.getPlayable(uuid);
 		if (!playable) throw Error(`Playable with uuid ${uuid} could not be found.`);
 		if (playable.data.isGroup) throw Error(`Cannot edit a group with the SoundModal.`);
 
 		this.modalTitle = t("sound.edit");
 		this.loadedSound = playable.data as ISoundData;
+		this.parentUuid = parentUuid ?? null;
 		this.isNew = false;
 		this.isInLinkedSoundboard = playable.isInLinkedSoundboard;
 
@@ -55,7 +72,7 @@ export default class SoundModal extends Modal {
 	}
 
 	protected canCloseWithKey(): boolean {
-		return !this.keysElement.isRecording;
+		return !this.keysElement.isRecording && !this.resolvingConflict && !this.confirmingDeletion;
 	}
 
 	protected connectedCallback(): void {
@@ -78,6 +95,13 @@ export default class SoundModal extends Modal {
 			}
 		});
 
+		// What the recording heard is the draft of the field: whether it may stay is said now,
+		// not on the save.
+		this.keysElement.onRecorded.addHandler(({ keys, previousKeys }: KeysRecordedArgs) => {
+			void this.resolveKeysRecorded(keys, previousKeys);
+		});
+		this.keysElement.onClear.addHandler(() => { this.pendingReassignments = []; });
+
 		return [
 			this.nameElement,
 			this.moveElement,
@@ -90,7 +114,7 @@ export default class SoundModal extends Modal {
 
 	protected getFooterButtons(): HTMLButtonElement[] {
 		this.okButton = Modal.getButton("ok", () => { void this.save(); }, false, false);
-		this.removeButton = Modal.getButton(t("common.remove"), () => { void this.removeSound(); }, true, true);
+		this.removeButton = Modal.getButton(t("common.delete"), () => { void this.removeSound(); }, true, true);
 
 		const buttons = [
 			this.removeButton,
@@ -114,6 +138,28 @@ export default class SoundModal extends Modal {
 		this.removeButton.style.display = this.isNew || this.isInLinkedSoundboard ? "none" : "";
 
 		this.okButton.textContent = this.isNew ? t("common.add") : t("common.save");
+	}
+
+	/** A recording ended and the field holds what it heard: what else holds the combination
+	 * says whether it can stay. The plan made for the combination before is off either way:
+	 * the field holds a new one now, or nothing. */
+	private async resolveKeysRecorded(keys: number[], previousKeys: number[]): Promise<void> {
+		if (!this.loadedSound) return;
+		this.pendingReassignments = [];
+		if (keys.length === 0) return;
+		const conflicts = await findHotkeyConflicts(keys, { kind: "playable", uuid: this.loadedSound.uuid });
+		if (conflicts.length === 0) return;
+
+		// While the question is up, the editor does not answer Escape: the first one goes to
+		// the dialog alone, as an answer of "Cancel".
+		this.resolvingConflict = true;
+		try {
+			const choice = await new HotkeyConflictModal(keys, conflicts).ask();
+			if (choice === "reassign") this.pendingReassignments = conflicts;
+			else if (choice === "cancel") this.keysElement.keys = previousKeys;
+		} finally {
+			this.resolvingConflict = false;
+		}
 	}
 
 	private async validate(finalPath: string | null): Promise<boolean> {
@@ -174,13 +220,39 @@ export default class SoundModal extends Modal {
 			}
 		}
 
+		// The sound is saved: the bindings a "Reassign" named can go now. One that fails is
+		// said, and the form closes all the same — its own change has gone through.
+		const reassignments = this.pendingReassignments;
+		this.pendingReassignments = [];
+		if (reassignments.length > 0) {
+			try {
+				await applyReassignments(reassignments);
+			} catch (error) {
+				void new MessageModal(t("errors.library.saveFailed"), presentCommandError(error, t("errors.library.saveFailed")), true).open();
+			}
+		}
+
 		this._isSaved = true;
 		this.close();
 		if (this.isNew && cleanupFailures?.length) showSourceCleanupFailures(cleanupFailures);
 	}
 
+	/** Deletes the sound after its confirmation, which names the sound and the group it is
+	 * deleted from, when the editor knows the parent. Cancelling leaves the editor and the
+	 * sound unchanged. */
 	private async removeSound(): Promise<void> {
 		if (!this.loadedSound) throw Error("Calling openForAdd or openForEdit is required.");
+		// One question at a time: a second click while the question opens changes nothing,
+		// for the first question alone answers the deletion.
+		if (this.confirmingDeletion) return;
+		this.confirmingDeletion = true;
+		let confirmed: boolean;
+		try {
+			confirmed = await confirmSoundDeletion(this.loadedSound, await this.parentGroupName());
+		} finally {
+			this.confirmingDeletion = false;
+		}
+		if (!confirmed) return;
 		try {
 			await window.actions.deletePlayable(this.loadedSound.uuid);
 		} catch (error) {
@@ -188,5 +260,14 @@ export default class SoundModal extends Modal {
 			return;
 		}
 		this.close();
+	}
+
+	/** The name of the group the sound is in, read at the moment of the deletion so a
+	 * rename is not missed. The soundboard at the root is not a playable and names no
+	 * group: the confirmation then speaks of the sound alone. */
+	private async parentGroupName(): Promise<string | undefined> {
+		if (!this.parentUuid) return undefined;
+		const parent = await window.actions.getPlayable(this.parentUuid);
+		return parent?.data.isGroup ? parent.data.name : undefined;
 	}
 }

@@ -24,7 +24,6 @@ ms-titlebar button {
     color: var(--color-grayL);
     background-color: transparent;
     height: 30px;
-    -webkit-app-region: no-drag;
     float: right;
     font-family: 'MaterialIcons';
     font-size: 16px;
@@ -51,82 +50,29 @@ ms-titlebar button:active {
 
 ms-titlebar button.red:hover {
     background-color: var(--color-red-lightL);
+    /* The close command is the accent: its icon keeps its color in both themes. */
+    color: var(--color-on-accent);
 }
 
 ms-titlebar button.red:active {
     background-color: var(--color-red-light);
+    color: var(--color-on-accent);
 }
 
-ms-titlebar .drag {
-    -webkit-app-region: drag;
-    z-index: -1;
-    position: absolute;
-    top: 5px;
-    left: 5px;
-    height: 25px;
-    width: 100%;
+/* The icon of the application, before the name: it says «About», as the button at the foot
+   of the sidebar does. Its look is the sidebar's (`#logo` in main.css); here it fits the
+   30px of the titlebar and does not take the commands' hover. */
+ms-titlebar #logo {
+    float: left;
+    margin: 4px 6px;
 }
 
-.updateButton {
-    display: none;
-    float: right;
-    -webkit-app-region: none;
-    outline: none;
-    width: 165px;
-}
-
-.update {
+ms-titlebar #logo:hover,
+ms-titlebar #logo:active {
     background-color: transparent;
 }
 
-.downloading {
-    background-color: #135cb5;
-}
-
-.downloading #filler {
-    background-color: #257ce6;
-}
-
-#filler {
-    overflow: visible;
-    white-space: nowrap;
-    background-color: rgba(90, 238, 47, 0.30);
-    padding: 5px 0 5px 0;
-    height: 30px;
-    box-sizing: border-box;
-    width: 100%;
-    transition: all 0.3s;
-}
-
-.update #filler {
-    padding-left: 12px;
-    cursor: pointer;
-}
-
-.downloading #filler {
-    padding-left: 8px;
-}
-
-.update #filler:hover {
-    background-color: rgba(90, 238, 47, 0.40);
-}
-
-.update #filler:active {
-    background-color: rgba(90, 238, 47, 0.20);
-}
-
-#ico {
-    padding: 0;
-    font-size: 16px;
-    font-family: Icons;
-    display: inline;
-    vertical-align: middle;
-}
-
-#desc {
-    padding: 0;
-    padding-right: 3px;
-    display: inline;
-    vertical-align: middle;
-    font-size: 14px;
+ms-titlebar #logo:focus-visible {
+    outline: 2px solid var(--color-link);
+    outline-offset: -2px;
 }

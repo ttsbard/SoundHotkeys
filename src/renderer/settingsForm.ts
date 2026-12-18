@@ -12,24 +12,30 @@
 
 import { bindLanguage, getLocale, t, tDom, type LanguageInfo, type Locale, type MessageKey } from "../i18n";
 import { Event, ExposedEvent } from "../shared/events";
-import type { AudioDeviceInfo, ISettingsData, OptionalSettings } from "../shared/models/dataInterfaces";
+import { KeysRecordedArgs } from "../shared/interfaces";
+import type { AudioDeviceInfo, CloseAction, ISettingsData, OptionalSettings, Theme } from "../shared/models/dataInterfaces";
+import { themes } from "../shared/models/dataInterfaces";
 import { actionHotkeyMessageKeys, actionKeys, actionNames, type ActionName } from "../shared/quickActions";
 import { Dropdown, FileSelector, KeyRecorder, Slider, Toggler } from "./elements";
 import { DropDownItem as DropdownItem } from "./elements/dropdown";
-import { MessageModal, Modal } from "./modals";
+import { HotkeyConflictModal, MessageModal, Modal } from "./modals";
 import { presentCommandError } from "../ipc/commandError";
 import { DEFAULT_DEVICE_ID, NO_DEVICE_ID, loadDeviceDropdowns, selectDevices } from "./util/devices";
+import { applyReassignments, findHotkeyConflicts, HotkeyOwner } from "./util/hotkeyConflicts";
 import Utils, { keyCap } from "./util/utils";
+import { applyTheme } from "./util/theme";
 
 export default class SettingsForm extends HTMLElement {
 	private languageElement!: Dropdown;
+	private themeElement!: Dropdown;
 	private mainDeviceElement!: Dropdown;
 	private secondaryDeviceElement!: Dropdown;
 	private mainVolumeElement!: Slider;
 	private secondaryVolumeElement!: Slider;
 	private readonly quickActionRecorders = new Map<ActionName, KeyRecorder>();
 	private pttRecorder!: KeyRecorder;
-	private minToTrayToggler!: Toggler;
+	private closeActionElement!: Dropdown;
+	private minimizeToTaskbarToggler!: Toggler;
 	private processKeysOnReleaseToggler!: Toggler;
 	private soundsLocationElement!: FileSelector;
 	private zoomElement!: Slider;
@@ -50,6 +56,14 @@ export default class SettingsForm extends HTMLElement {
 	private saving = false;
 	/** What was saved when the form was filled: a device that is gone falls back on it. */
 	private loadedSettings!: ISettingsData;
+	/** The bindings a "Reassign" in a conflict dialog named, by the field that recorded over
+	 * them, to clear once this form saves. While it does not, nothing outside the form changes:
+	 * a closed form leaves them as they are. A recording that ends replaces the plan of its
+	 * field, and so does a cleared one. */
+	private readonly pendingReassignments = new Map<KeyRecorder, HotkeyOwner[]>();
+	/** True while the conflict dialog is open on top: the form must not react to Escape, so
+	 * the first one answers the dialog alone. */
+	private resolvingConflict = false;
 
 	private readonly _closed = new Event<void>();
 	/** Raised when the form goes away, after a save or without one. */
@@ -73,6 +87,15 @@ export default class SettingsForm extends HTMLElement {
 
 	/** The opening the form is on: how many times it was opened or closed so far. */
 	public get generation(): number { return this.openGeneration; }
+
+	/** The theme the open form holds in its dropdown: the pick of the draft, or the saved one
+	 * while nothing was picked here. Null while the form is closed: then what is saved rules
+	 * the window. The window applies this on an update from elsewhere (`index.ts`), so a
+	 * telling that carries no theme of its own does not wipe the preview of the pick. */
+	public get previewedTheme(): Theme | null {
+		if (!this.isOpen) return null;
+		return (this.themeElement.selectedItem?.value as Theme | undefined) ?? this.loadedSettings.theme;
+	}
 
 	/** Fills the device dropdowns with a listing that came in after the form was opened: what
 	 * the user picked meanwhile is kept when the listing still has it. A listing of an opening
@@ -102,8 +125,11 @@ export default class SettingsForm extends HTMLElement {
 		this.openGeneration++;
 		this.isOpen = true;
 		this.loadedSettings = settings;
+		// The draft of the last opening is gone, its plans to reassign with it.
+		this.pendingReassignments.clear();
 
 		this.loadLanguages(languages, settings.locale);
+		this.fillThemes(settings.theme);
 		loadDeviceDropdowns(this.mainDeviceElement, this.secondaryDeviceElement, devices);
 		selectDevices(this.mainDeviceElement, this.secondaryDeviceElement, settings);
 		this.mainVolumeElement.value = settings.mainDeviceVolume;
@@ -111,7 +137,8 @@ export default class SettingsForm extends HTMLElement {
 
 		for (const name of actionNames) this.quickActionRecorders.get(name)!.keys = actionKeys(settings, name);
 		this.pttRecorder.keys = settings.pttKeys;
-		this.minToTrayToggler.isOn = settings.minToTray;
+		this.fillCloseActions(settings.closeAction);
+		this.minimizeToTaskbarToggler.isOn = settings.minimizeToTaskbar;
 		this.processKeysOnReleaseToggler.isOn = settings.processKeysOnRelease;
 		this.soundsLocationElement.value = settings.soundsLocation;
 		if (!settings.soundsLocation) void this.showDefaultLocation();
@@ -136,10 +163,16 @@ export default class SettingsForm extends HTMLElement {
 		const body = document.createElement("div");
 		body.classList.add("settings-body");
 
-		// Language
-		const languageSection = this.createSection(body, "settings.language");
+		// Language and theme. Both are saved like any other setting: the language changes the
+		// interface over once the backend confirmed the save, the theme does while it is
+		// picked, as the preview of the choice.
+		const languageSection = this.createSection(body, "settings.appearance");
+		this.addLabel(languageSection, "settings.language.label");
 		this.languageElement = new Dropdown();
 		languageSection.append(this.languageElement);
+		this.addLabel(languageSection, "settings.theme");
+		this.themeElement = new Dropdown();
+		languageSection.append(this.themeElement);
 
 		// Devices. A label is followed by its control: two labels in a row sit on one line.
 		const deviceSection = this.createSection(body, "devices.title");
@@ -162,6 +195,12 @@ export default class SettingsForm extends HTMLElement {
 		for (const name of actionNames) {
 			const recorder = new KeyRecorder();
 			this.quickActionRecorders.set(name, recorder);
+			// What the recording heard is the draft of the field: whether it may stay is said
+			// now, not on the save.
+			recorder.onRecorded.addHandler(({ keys, previousKeys }: KeysRecordedArgs) => {
+				void this.resolveQuickActionRecorded(name, recorder, keys, previousKeys);
+			});
+			recorder.onClear.addHandler(() => { this.pendingReassignments.delete(recorder); });
 			this.addLabel(hotkeySection, actionHotkeyMessageKeys[name]);
 			hotkeySection.append(recorder);
 		}
@@ -171,9 +210,12 @@ export default class SettingsForm extends HTMLElement {
 
 		// Behavior
 		const behaviorSection = this.createSection(body, "settings.behavior");
-		this.minToTrayToggler = this.createToggler("settings.minToTray");
+		this.addLabel(behaviorSection, "settings.closeAction");
+		this.closeActionElement = new Dropdown();
+		behaviorSection.append(this.closeActionElement);
+		this.minimizeToTaskbarToggler = this.createToggler("settings.minimizeToTaskbar");
 		this.processKeysOnReleaseToggler = this.createToggler("settings.processKeysOnRelease");
-		behaviorSection.append(this.minToTrayToggler, this.processKeysOnReleaseToggler);
+		behaviorSection.append(this.minimizeToTaskbarToggler, this.processKeysOnReleaseToggler);
 
 		// Files
 		const fileSection = this.createSection(body, "settings.soundsLocation");
@@ -206,6 +248,10 @@ export default class SettingsForm extends HTMLElement {
 		// they are only saved with the rest, on Save.
 		this.mainVolumeElement.onInput.addHandler(slider => window.actions.setDeviceVolumeLive("main", slider.value));
 		this.secondaryVolumeElement.onInput.addHandler(slider => window.actions.setDeviceVolumeLive("secondary", slider.value));
+		// The theme is previewed the moment it is picked, and saved with the rest: the window
+		// goes back to what is saved when the form is left without a save (`close`).
+		this.themeElement.onSelectedItem.addHandler(item =>
+			applyTheme((item?.value as Theme | undefined) ?? this.loadedSettings.theme));
 		// The zoom is the webview's own: it changes as the slider is let go.
 		this.zoomElement.onValueChange.addHandler(slider => window.actions.zoomSet(slider.value));
 	}
@@ -247,6 +293,32 @@ export default class SettingsForm extends HTMLElement {
 		return toggler;
 	}
 
+	/** The three answers a close has, said in the language of the interface: rebuilt whenever
+	 * it changes, with the choice of the draft kept. */
+	private fillCloseActions(selected: CloseAction): void {
+		this.closeActionElement.clearItems();
+		this.closeActionElement.addItems(
+			new DropdownItem(t("settings.closeAction.tray"), "tray"),
+			new DropdownItem(t("settings.closeAction.minimize"), "minimize"),
+			new DropdownItem(t("settings.closeAction.exit"), "exit"),
+		);
+		this.closeActionElement.selectItemWithValue(selected);
+	}
+
+	/** The two themes, said in the language of the interface: rebuilt whenever it changes,
+	 * with the choice of the draft kept. */
+	private fillThemes(selected: Theme): void {
+		const labels: Record<Theme, MessageKey> = {
+			dark: "settings.theme.dark",
+			light: "settings.theme.light",
+		};
+		this.themeElement.clearItems();
+		this.themeElement.addItems(
+			...themes.map(theme => new DropdownItem(t(labels[theme]), theme)),
+		);
+		this.themeElement.selectItemWithValue(selected);
+	}
+
 	//#endregion
 
 	//#region Loading
@@ -282,6 +354,14 @@ export default class SettingsForm extends HTMLElement {
 		this.closeButton.textContent = t("common.close");
 		this.saveButton.textContent = t(this.saving ? "settings.saving" : "common.save");
 		for (const { element, key } of this.labels) element.textContent = t(key);
+		// The answers a close has and the themes are said in the language shown now; the draft
+		// keeps its pick.
+		const closeAction = (this.closeActionElement.selectedItem?.value as CloseAction | undefined)
+			?? this.loadedSettings?.closeAction ?? "tray";
+		this.fillCloseActions(closeAction);
+		const theme = (this.themeElement.selectedItem?.value as Theme | undefined)
+			?? this.loadedSettings?.theme ?? "dark";
+		this.fillThemes(theme);
 		// The keys are built as nodes: the message only says where they go.
 		this.zoomHintElement.replaceChildren(tDom("settings.zoom.hint", {
 			ctrl: keyCap("Ctrl"), plus: keyCap("+"), minus: keyCap("−"), zero: keyCap("0"),
@@ -292,12 +372,14 @@ export default class SettingsForm extends HTMLElement {
 
 	//#region Saving
 
-	/** Puts the form away without saving anything. */
+	/** Puts the form away without saving anything. The theme it previewed goes back to what
+	 * is saved: a draft that is dropped is dropped whole. */
 	public close(): void {
 		if (!this.isOpen) return;
 		this.openGeneration++;
 		this.isOpen = false;
 		this.stopRecording();
+		applyTheme(this.loadedSettings.theme);
 		this._closed.raise();
 	}
 
@@ -331,11 +413,25 @@ export default class SettingsForm extends HTMLElement {
 			return;
 		}
 
+		// What a "Reassign" named among the quick actions is given up here and now: the fields
+		// of the form give their bindings away before the settings are built from them. What it
+		// named outside the settings waits for the save to go through.
+		const externalReassignments: HotkeyOwner[] = [];
+		for (const conflicts of this.pendingReassignments.values()) {
+			for (const owner of conflicts) {
+				if (owner.kind === "quickAction") this.quickActionRecorders.get(owner.action)!.keys = [];
+				else externalReassignments.push(owner);
+			}
+		}
+
 		const settings: OptionalSettings = {
 			locale: (this.languageElement.selectedItem?.value as Locale | undefined) ?? this.loadedSettings.locale,
+			theme: (this.themeElement.selectedItem?.value as Theme | undefined) ?? this.loadedSettings.theme,
 			quickActionKeys: this.quickActionKeys(),
 			soundsLocation: location,
-			minToTray: this.minToTrayToggler.isOn,
+			closeAction: (this.closeActionElement.selectedItem?.value as CloseAction | undefined)
+				?? this.loadedSettings.closeAction,
+			minimizeToTaskbar: this.minimizeToTaskbarToggler.isOn,
 			pttKeys: [...this.pttRecorder.keys],
 			processKeysOnRelease: this.processKeysOnReleaseToggler.isOn,
 		};
@@ -359,6 +455,18 @@ export default class SettingsForm extends HTMLElement {
 			this.saveButton.disabled = false;
 			this.saveButton.textContent = t("common.save");
 		}
+
+		// The settings are saved: the bindings a "Reassign" named outside them can go now. One
+		// that fails is said, and the form closes all the same — its own change has gone
+		// through.
+		this.pendingReassignments.clear();
+		if (externalReassignments.length > 0) {
+			try {
+				await applyReassignments(externalReassignments);
+			} catch (error) {
+				void new MessageModal(t("errors.library.saveFailed"), presentCommandError(error, t("errors.library.saveFailed")), true).open();
+			}
+		}
 		this.isOpen = false;
 		this.stopRecording();
 		this._closed.raise();
@@ -368,9 +476,32 @@ export default class SettingsForm extends HTMLElement {
 
 	// Handlers
 
+	/** A recording ended and the field of a quick action holds what it heard: what else holds
+	 * the combination says whether it can stay. The quick actions are the draft of this form,
+	 * so what the user edited here counts in as well. The plan made for the combination before
+	 * is off either way: the field holds a new one now, or nothing. */
+	private async resolveQuickActionRecorded(name: ActionName, recorder: KeyRecorder, keys: number[], previousKeys: number[]): Promise<void> {
+		this.pendingReassignments.delete(recorder);
+		if (!this.isOpen || keys.length === 0) return;
+		const conflicts = await findHotkeyConflicts(keys, { kind: "quickAction", action: name }, this.quickActionKeys());
+		if (conflicts.length === 0) return;
+
+		// While the question is up, the form does not answer Escape: the first one goes to the
+		// dialog alone, as an answer of "Cancel".
+		this.resolvingConflict = true;
+		try {
+			const choice = await new HotkeyConflictModal(keys, conflicts).ask();
+			if (choice === "reassign") this.pendingReassignments.set(recorder, conflicts);
+			else if (choice === "cancel") recorder.keys = previousKeys;
+		} finally {
+			this.resolvingConflict = false;
+		}
+	}
+
 	private handleKeyUp = (e: KeyboardEvent): void => {
-		// Escape leaves the form, unless a hotkey is being recorded (Escape may be part of it).
-		if (e.key === "Escape" && this.isOpen && !this.isRecording()) this.close();
+		// Escape leaves the form, unless a hotkey is being recorded (Escape may be part of it)
+		// or a conflict dialog is open on top of it.
+		if (e.key === "Escape" && this.isOpen && !this.isRecording() && !this.resolvingConflict) this.close();
 	};
 
 	private isRecording(): boolean {
@@ -382,11 +513,17 @@ export default class SettingsForm extends HTMLElement {
 	};
 
 	private handleSettingsChanged = (settings: ISettingsData): void => {
-		// The language was changed from elsewhere (the tray menu) while the form is open: the
-		// draft follows it, unless the user has already picked another language here.
-		if (!this.isOpen || settings.locale === this.loadedSettings.locale) return;
-		if (this.languageElement.selectedItem?.value === this.loadedSettings.locale) {
+		// The language or the theme was changed from elsewhere (the tray menu, say) while the
+		// form is open: the draft follows it, unless the user has already picked another here.
+		if (!this.isOpen) return;
+		const localeChanged = settings.locale !== this.loadedSettings.locale;
+		const themeChanged = settings.theme !== this.loadedSettings.theme;
+		if (!localeChanged && !themeChanged) return;
+		if (localeChanged && this.languageElement.selectedItem?.value === this.loadedSettings.locale) {
 			this.languageElement.selectItemWithValue(settings.locale);
+		}
+		if (themeChanged && this.themeElement.selectedItem?.value === this.loadedSettings.theme) {
+			this.themeElement.selectItemWithValue(settings.theme);
 		}
 		this.loadedSettings = settings;
 	};

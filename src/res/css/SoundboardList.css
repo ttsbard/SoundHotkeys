@@ -39,6 +39,8 @@ ms-soundboardlist {
 .sidebar-quit-button:hover {
 	background-color: var(--color-red);
 	border-color: var(--color-red);
+	/* The quit command is the accent: what is written on it keeps its color in both themes. */
+	color: var(--color-on-accent);
 }
 
 ms-soundboardlist .dragdummy {

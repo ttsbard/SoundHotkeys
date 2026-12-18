@@ -26,5 +26,43 @@
 	--color-greenL: #377539;
 	--color-dimmer: #25252bb3;
 	--color-link: #03a9f4;
+	/* The text and the icons that sit on an accent background (`--color-red`,
+	   `--color-green`): the accent keeps its depth in both themes, so what is written on it
+	   stays light in both. */
+	--color-on-accent: #b3b3b8;
+	/* The veil over the window while files are dragged into it. */
+	--color-scrim: #0e0e1185;
+	/* The sheen that runs over the + of the soundboards while the tutorial points at it. */
+	--color-sheen: rgba(255, 255, 255, 0.3);
+	--color-sheen-end: rgba(255, 255, 255, 0.1);
 	--min-playable-width: 250px;
+}
+
+/* The light theme (`ISettingsData.theme`): the same roles with the scale turned over. The
+ * text is dark on light panels, a hover darkens instead of lightening, and the accents keep
+ * enough color to carry white text. */
+:root[data-theme="light"] {
+	--color-black: #54545b;
+	--color-dark: #f0f0f2;
+	--color-darkL: #c9c9d0;
+	--color-normalD: #ebebee;
+	--color-normal: #f5f5f7;
+	--color-normalL: #e3e3e7;
+	--color-light: #d4d4da;
+	--color-lightL: #c2c2c9;
+	--color-gray: #83838b;
+	--color-grayL: #6b6b73;
+	--color-white: #242428;
+	--color-red-dark: #f6d7d7;
+	--color-red: #c23a3a;
+	--color-red-light: #d05c5c;
+	--color-red-lightL: #a52d2d;
+	--color-green: #2d5f2f;
+	--color-greenL: #3d7a40;
+	--color-dimmer: #10101499;
+	--color-link: #0277bd;
+	--color-on-accent: #ffffff;
+	--color-scrim: #10101466;
+	--color-sheen: rgba(36, 36, 40, 0.16);
+	--color-sheen-end: rgba(36, 36, 40, 0.05);
 }

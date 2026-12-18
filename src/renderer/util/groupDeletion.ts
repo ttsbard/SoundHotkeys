@@ -14,6 +14,10 @@ async function countEntriesRecursive(groupUuid: string): Promise<number> {
 	return count;
 }
 
+/** Whether the confirmation dialog of a group deletion is up: a second request while it
+ * opens is read as a cancel, never as a second question. */
+let groupConfirmationOpen = false;
+
 /** Shared gate for every path that deletes a group: counts the current contents
 (nested entries included) and, for a non-empty group, shows a single
 confirmation dialog. Resolves true when the deletion may proceed. Cancelling
@@ -21,10 +25,19 @@ changes nothing. The audio files on disk are never removed. */
 export async function confirmGroupDeletion(group: { uuid: string, name: string }): Promise<boolean> {
 	const totalCount = await countEntriesRecursive(group.uuid);
 	if (totalCount <= 0) return true;
-	// Built as nodes: the name of the group is the user's own text and is shown as it is.
-	const name = document.createElement("b");
-	name.textContent = group.name;
-	const text = tDom("groups.delete.confirm", { name, entries: plural("groups.delete.entries", totalCount) });
-	const modal = new ConfirmModal(t("groups.delete.title"), text, t("common.delete"));
-	return modal.ask();
+	// One question at a time: a second click while the dialog is still opening must not
+	// queue a second dialog behind the first one. It is read as a cancel, so the first
+	// dialog alone answers the deletion.
+	if (groupConfirmationOpen) return false;
+	groupConfirmationOpen = true;
+	try {
+		// Built as nodes: the name of the group is the user's own text and is shown as it is.
+		const name = document.createElement("b");
+		name.textContent = group.name;
+		const text = tDom("groups.delete.confirm", { name, entries: plural("groups.delete.entries", totalCount) });
+		const modal = new ConfirmModal(t("groups.delete.title"), text, t("common.delete"));
+		return await modal.ask();
+	} finally {
+		groupConfirmationOpen = false;
+	}
 }

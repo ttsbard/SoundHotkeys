@@ -3,9 +3,8 @@
  * (`docs/roadmaps/004-localization.md` of the fork).
  *
  * The catalogs are the `locales/{en,ru}.json` files the Rust binary embeds as well. They are
- * bundled here so the interface can be built before the first round trip, and the dictionary
- * the backend sends (`get_localization`) replaces them at start: it is the one that knows about
- * the language packs found next to the executable.
+ * bundled here so the interface can be built before the first round trip. The dictionary
+ * the backend sends (`get_localization`) overrides the bundled messages it knows about.
  */
 
 import englishCatalog from "../../locales/en.json";
@@ -294,7 +293,9 @@ let latestRevision = -1;
 export function applyLocalization(snapshot: LocalizationSnapshot): boolean {
 	if (snapshot.revision !== undefined && snapshot.revision < latestRevision) return false;
 	if (snapshot.revision !== undefined) latestRevision = snapshot.revision;
-	return useLocale(isLocale(snapshot.locale) ? snapshot.locale : "en", snapshot.messages);
+	const locale = isLocale(snapshot.locale) ? snapshot.locale : "en";
+	// The webview can be newer than the running executable. Keep new strings in the selected language.
+	return useLocale(locale, { ...bundledMessages[locale], ...snapshot.messages });
 }
 
 /** What the `get_localization` command is asked with. */

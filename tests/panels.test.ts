@@ -50,7 +50,7 @@ describe("the panels", () => {
 		// The hotkey of a sound is written under its name; a sound without one says so.
 		const applause = nth(soundItems, 0);
 		expect(nth(".root span", 1, applause).textContent).toBe("F1");
-		expect(nth(".root span", 1, nth(soundItems, 1)).textContent).toBe("No Keybind");
+		expect(nth(".root span", 1, nth(soundItems, 1)).textContent).toBe("Not assigned");
 	});
 
 	test("show the groups under the sounds, each with its mode and its counter", () => {

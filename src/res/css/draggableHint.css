@@ -1,6 +1,9 @@
 ms-draggablehint {
 	padding: 4px 8px;
 	background-color: var(--color-green);
+	/* The hint sits on the green of the accent: what is written on it keeps its color in
+	   both themes. */
+	color: var(--color-on-accent);
 	border-radius: 100px;
 	position: absolute;
 	font-size: 12px;

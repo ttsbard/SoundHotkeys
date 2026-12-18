@@ -44,6 +44,11 @@ const playing = (): string[] => MSR.instance.playback.following.map(instance => 
 const seekCalls = (): unknown[][] => app.callsTo("seek");
 /** The slider of the strip, moved by a pointer. */
 const scrub = (value: number): void => dragSlider(one(seekbar), value);
+/** What the card of the sound says about it: it plays, and its switch offers the stop. */
+const isCardPlaying = (name: string): boolean =>
+	one(".root", soundItem(name)).classList.contains("playing");
+const cardSwitchIcon = (name: string): string =>
+	textOf("button.play-toggle i", soundItem(name));
 
 describe("a sound", () => {
 	// One copy, from its launch to its end: the steps follow each other on the same copy.
@@ -68,8 +73,9 @@ describe("a sound", () => {
 		expect(position()).toBe(0);
 		expect(one<HTMLElement>(seekbar).style.display).toBe("");
 		// The tile says it plays, and nothing else does; the soundboard says so too.
-		expect(one<HTMLElement>(".indicator", soundItem("Applause")).style.top).toBe("-11px");
-		expect(one<HTMLElement>(".indicator", soundItem("Laugh")).style.top).toBe("");
+		expect(isCardPlaying("Applause")).toBe(true);
+		expect(cardSwitchIcon("Applause")).toBe("stop");
+		expect(isCardPlaying("Laugh")).toBe(false);
 		expect(one<HTMLElement>("ms-soundboardlist ms-soundboard .title").style.fontWeight).toBe("1000");
 
 		// Where it is comes from the backend: the window keeps no clock of its own.
@@ -98,13 +104,14 @@ describe("a sound", () => {
 		expect(app.sentEvents("stop")).toEqual(["s-applause"]);
 		expect(following()).toEqual([]);
 		expect(isVisible()).toBe(false);
-		expect(one<HTMLElement>(".indicator", soundItem("Applause")).style.top).toBe("");
+		expect(isCardPlaying("Applause")).toBe(false);
+		expect(cardSwitchIcon("Applause")).toBe("play_arrow");
 		expect(one<HTMLElement>("ms-soundboardlist ms-soundboard .title").style.fontWeight).toBe("");
 	});
 });
 
 describe("stopping", () => {
-	test("the tile of the sound, with its indicator or the middle button", () => {
+	test("the tile of the sound, with its switch or the middle button", () => {
 		app.clearHistory();
 		playSound("Applause");
 		playSound("Laugh");
@@ -112,13 +119,14 @@ describe("stopping", () => {
 		expect(following()).toHaveLength(2);
 		expect(isVisible()).toBe(false);
 
-		click(one(".indicator", soundItem("Applause")));
+		click(one("button.play-toggle", soundItem("Applause")));
 		expect(app.callsTo("stop")).toEqual([["s-applause"]]);
 		expect(playing()).toEqual(["s-laugh"]);
 		// The one that is left plays alone now: the strip shows that one.
 		expect(isVisible()).toBe(true);
-		expect(one<HTMLElement>(".indicator", soundItem("Applause")).style.top).toBe("");
-		expect(one<HTMLElement>(".indicator", soundItem("Laugh")).style.top).toBe("-11px");
+		expect(isCardPlaying("Applause")).toBe(false);
+		expect(isCardPlaying("Laugh")).toBe(true);
+		expect(cardSwitchIcon("Laugh")).toBe("stop");
 
 		// The middle button stops a sound without the page scrolling.
 		soundItem("Laugh").dispatchEvent(new MouseEvent("auxclick", { button: 1, bubbles: true }));
@@ -152,7 +160,8 @@ describe("stopping", () => {
 		expect(app.callsTo("stopAll")).toHaveLength(1);
 		expect(following()).toEqual([]);
 		expect(isVisible()).toBe(false);
-		expect(["Applause", "Laugh", "Drum roll"].map(name => one<HTMLElement>(".indicator", soundItem(name)).style.top)).toEqual(["", "", ""]);
+		expect(["Applause", "Laugh", "Drum roll"].map(isCardPlaying)).toEqual([false, false, false]);
+		expect(["Applause", "Laugh", "Drum roll"].map(cardSwitchIcon)).toEqual(["play_arrow", "play_arrow", "play_arrow"]);
 	});
 });
 
@@ -203,7 +212,7 @@ describe("a launch that fails", () => {
 		// The copy is gone, and nothing is left playing.
 		expect(following()).toEqual([]);
 		expect(isVisible()).toBe(false);
-		expect(one<HTMLElement>(".indicator", soundItem("Applause")).style.top).toBe("");
+		expect(isCardPlaying("Applause")).toBe(false);
 		expect(textOf("h1", lastDialog())).toBe("Could not play the sound");
 		expect(textOf(".modal-body p", lastDialog())).toBe("The output device is gone.");
 		await dismiss();
@@ -246,38 +255,38 @@ describe("a launch that fails", () => {
 	});
 });
 
-describe("the quick settings and the devices", () => {
-	test("ask the backend, and say what it decided", () => {
+describe("the quick settings", () => {
+	test("the overlap starts off, and the toggler asks the backend and says what it decided", () => {
 		app.clearHistory();
 		const overlap = one("#toggler-overlapSounds");
-		// On by default.
-		expect(overlap.querySelector(".toggler-box")?.classList.contains("toggled")).toBe(true);
+		// Off in a new profile: every launch stops the sound before it.
+		expect(overlap.querySelector(".toggler-box")?.classList.contains("toggled")).toBe(false);
 		click(overlap);
 		expect(app.callsTo("executeQuickAction")).toEqual([["toggleSoundOverlap"]]);
-		expect(overlap.querySelector(".toggler-box")?.classList.contains("toggled")).toBe(false);
-		expect(app.savedSettings().quickActionStates.toggleSoundOverlap).toBe(false);
+		expect(overlap.querySelector(".toggler-box")?.classList.contains("toggled")).toBe(true);
+		expect(app.savedSettings().quickActionStates.toggleSoundOverlap).toBe(true);
 
 		// Changed from elsewhere: the toggler says so.
-		window.actions.saveSettings({ quickActionStates: { toggleSoundOverlap: true } });
-		expect(overlap.querySelector(".toggler-box")?.classList.contains("toggled")).toBe(true);
+		window.actions.saveSettings({ quickActionStates: { toggleSoundOverlap: false } });
+		expect(overlap.querySelector(".toggler-box")?.classList.contains("toggled")).toBe(false);
 	});
 
-	test("are saved when a device is picked or a slider is let go, and heard while it moves", () => {
+	test("the loop asks through its own action, and the popup stays open on its switches and closes outside", () => {
 		app.clearHistory();
-		click(one("#btndevicesettings"));
-		expect(one("#devicesettings").classList.contains("closed")).toBe(false);
-		// Picking a device saves it.
-		click(byText("ms-dropdownitem", "Headphones", one("#dropdown-mainDevice")));
-		expect(app.callsTo("setMainDevice")).toEqual([["Headphones"]]);
-		expect(app.savedSettings().mainDevice).toBe("Headphones");
-		// The volume is heard while the slider moves, and saved when it is let go.
-		dragSlider(one("#slider-mainDeviceVolume"), 0.5);
-		expect(app.callsTo("setDeviceVolumeLive")).toEqual([["main", 0.5]]);
-		expect(app.callsTo("setMainDevice").at(-1)).toEqual([undefined, 0.5]);
-		expect(app.savedSettings().mainDeviceVolume).toBe(0.5);
-		// A click anywhere else closes the popup.
+		const loop = one("#toggler-loopSounds");
+		expect(loop.querySelector(".toggler-box")?.classList.contains("toggled")).toBe(false);
+		click(loop);
+		expect(app.callsTo("executeQuickAction")).toEqual([["toggleSoundLooping"]]);
+		expect(loop.querySelector(".toggler-box")?.classList.contains("toggled")).toBe(true);
+		expect(app.savedSettings().quickActionStates.toggleSoundLooping).toBe(true);
+
+		// A click anywhere else closes the popup, a click on a switch does not.
+		click(one("#btnquicksettings"));
+		expect(one("#quicksettings").classList.contains("closed")).toBe(false);
+		click(loop);
+		expect(one("#quicksettings").classList.contains("closed")).toBe(false);
 		click(one("#soundlist-actions"));
-		expect(one("#devicesettings").classList.contains("closed")).toBe(true);
+		expect(one("#quicksettings").classList.contains("closed")).toBe(true);
 		expect(nth("ms-soundlist ms-sound", 0)).toBeDefined();
 	});
 });

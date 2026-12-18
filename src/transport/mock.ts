@@ -103,6 +103,9 @@ export interface MockTransportOptions {
 	/** The number of the latest changelog; the news open at start while the user has not
 	 * seen it. 0 opens nothing. */
 	latestWithLog?: number;
+	/** Whether the keyboard hook reports the keys of a recording session, as it does when it
+	 * started. Without it the window reads the keys itself. */
+	hookAvailable?: boolean;
 }
 
 /** What a group remembers between two launches. */
@@ -150,7 +153,8 @@ function shuffle(items: string[]): string[] {
 /** The defaults of a new profile (`SettingsData::default()` of `ms-core`). */
 function defaultSettings(): ISettingsData {
 	return {
-		minToTray: true,
+		closeAction: "tray",
+		minimizeToTaskbar: false,
 		mainDevice: "default",
 		secondaryDevice: "",
 		mainDeviceVolume: 1,
@@ -168,6 +172,7 @@ function defaultSettings(): ISettingsData {
 		quickActionStates: Object.fromEntries(
 			actionNames.map(name => [name, actionDefaults[name] ?? false])),
 		locale: "en",
+		theme: "dark",
 	};
 }
 
@@ -255,6 +260,7 @@ export class MockTransport implements Transport {
 	private readonly latestWithLog: number;
 	private readonly version: string;
 	private recordingSession: string | null = null;
+	private hookAvailable: boolean;
 	private zoomFactor = 1;
 	private maximized = false;
 	private tick: ReturnType<typeof setInterval> | null = null;
@@ -265,6 +271,7 @@ export class MockTransport implements Transport {
 		this.defaultDurationMs = options.defaultDurationMs ?? 4000;
 		this.latestWithLog = options.latestWithLog ?? 0;
 		this.version = options.version ?? "0.1.0";
+		this.hookAvailable = options.hookAvailable ?? true;
 
 		for (const spec of options.soundboards ?? demoLibrary) this.seedBoard(spec);
 		const boards = this.boards;
@@ -315,10 +322,47 @@ export class MockTransport implements Transport {
 		return this.sent.filter(event => event.name === name).map(event => event.payload as EventsMap[K]);
 	}
 
-	/** Simulates the keys pressed so far in the running recording session. */
+	/** The id of the running recording session, which a test raises reports under. */
+	recordingSessionId(): string | null {
+		return this.recordingSession;
+	}
+
+	/** Says whether the keyboard hook reports the keys of the sessions started from now on. */
+	setHookAvailable(available: boolean): void {
+		this.hookAvailable = available;
+	}
+
+	/** Simulates the keys pressed so far in the running recording session, as the keyboard
+	 * hook reports them while it runs. */
 	pressKeys(combination: number[]): void {
 		if (this.recordingSession === null) return;
-		this.emit("keyRecordingProgress", { uuid: this.recordingSession, combination });
+		this.emit("keyRecordingProgress", {
+			uuid: this.recordingSession, combination, completed: false, cancelled: false,
+		});
+	}
+
+	/** Simulates every key of the recording coming back up: as with the hook, the session ends
+	 * by itself with what was pressed. */
+	releaseKeys(combination: number[]): void {
+		const uuid = this.recordingSession;
+		if (uuid === null) return;
+		this.recordingSession = null;
+		this.emit("keyRecordingProgress", { uuid, combination, completed: true, cancelled: false });
+	}
+
+	/** Simulates an Escape going down under the session: as with the hook, the session is given
+	 * up at once, keeping nothing. */
+	escapeKeys(): void {
+		this.giveUpSession();
+	}
+
+	/** The running session, if there is one, reports itself as given up and is over: what an
+	 * Escape, a stop, or a session that starts over it does, as with the backend. */
+	private giveUpSession(): void {
+		const uuid = this.recordingSession;
+		if (uuid === null) return;
+		this.recordingSession = null;
+		this.emit("keyRecordingProgress", { uuid, combination: [], completed: false, cancelled: true });
 	}
 
 	/** The settings as they are saved. */
@@ -830,6 +874,7 @@ export class MockTransport implements Transport {
 				this.emit("windowStateChanged", this.maximized ? "maximized" : "restored");
 			},
 			close: () => undefined,
+			startWindowDrag: () => undefined,
 			zoomIncrement: value => this.setZoom(this.zoomFactor + value),
 			zoomSet: value => this.setZoom(value),
 			zoomGet: async () => this.zoomFactor,
@@ -1213,15 +1258,19 @@ export class MockTransport implements Transport {
 				// A bare file name is not a location.
 				return separator <= 0 ? null : normalized;
 			},
+			revealInExplorer: async () => {},
 
 			startKeyRecordingSession: async () => {
 				this.check("startKeyRecordingSession");
+				// One session at a time, as with the backend: the one that ran is given up.
+				this.giveUpSession();
 				this.recordingSession = newId();
-				return this.recordingSession;
+				return { sessionId: this.recordingSession, hookAvailable: this.hookAvailable };
 			},
 			stopKeyRecordingSession: sessionId => this.fire("stopKeyRecordingSession", [sessionId], () => {
-				if (this.recordingSession === sessionId) this.recordingSession = null;
+				if (this.recordingSession === sessionId) this.giveUpSession();
 			}),
+			setTextInputActive: () => undefined,
 
 			getNewsHtml: async () => {
 				this.check("getNewsHtml");

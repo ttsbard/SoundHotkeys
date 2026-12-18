@@ -16,8 +16,8 @@ use std::{
 
 use ms_core::{
     models::{
-        ActionName, BaseData, GroupBusyPolicy, GroupData, GroupMode, PlayableNode, SettingsData,
-        SoundData, SoundboardData,
+        ActionName, BaseData, GroupBusyPolicy, GroupData, GroupMode, KeyRecordingSession,
+        PlayableNode, SettingsData, SoundData, SoundboardData,
     },
     playback::{
         AudioDeviceInfo, AudioLaunchItem, DeviceSlot, InstanceId, OutputTargets, PlaybackEvent,
@@ -437,13 +437,15 @@ impl InputBackend for FakeInput {
         Self::lock(&self.releases).push(handle.to_owned());
     }
 
-    fn start_recording(&self) -> Result<String, CoreError> {
-        Ok("test-session".to_owned())
+    fn start_recording(&self) -> Result<KeyRecordingSession, CoreError> {
+        Ok(KeyRecordingSession::tracked("test-session"))
     }
 
     fn stop_recording(&self, _session_id: &str) {}
 
     fn stop_all_recording(&self) {}
+
+    fn set_text_input_active(&self, _active: bool) {}
 }
 
 // =====================================================================================

@@ -108,7 +108,12 @@ export default class SoundboardItem extends Draggable {
 		this.titleElement.textContent = this.soundboard.name;
 		this.classList.remove("linked");
 		if (this.soundboard.linkedFolder) this.classList.add("linked");
-		this.descriptionElement.textContent = Keys.toKeyString(this.soundboard.keys);
+		const keys = Keys.toKeyString(this.soundboard.keys);
+		this.descriptionElement.textContent = keys;
+		// A combination too long for the sidebar is cut with an ellipsis: its title keeps
+		// the whole of it on show. "Not assigned" names no combination and needs none.
+		if (this.soundboard.keys.length > 0) this.descriptionElement.title = keys;
+		else this.descriptionElement.removeAttribute("title");
 		this.iconElement.textContent = this.soundboard.linkedFolder ? "link" : "graphic_eq";
 	}
 

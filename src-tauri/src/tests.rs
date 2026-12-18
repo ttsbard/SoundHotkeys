@@ -7,13 +7,13 @@ use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use ms_core::models::{
-    ActionName, BaseData, GroupBusyPolicy, GroupData, GroupMode, Locale, PlayableNode,
-    PlaybackStateData, SettingsData, SoundData, SoundboardData,
+    ActionName, BaseData, CloseAction, GroupBusyPolicy, GroupData, GroupMode, KeyRecordingSession,
+    Locale, PlayableNode, PlaybackStateData, SettingsData, SoundData, SoundboardData, Theme,
 };
 use ms_core::playback::{
     AudioDeviceInfo, AudioLaunchItem, DeviceSlot, InstanceId, OutputTargets, PlaybackEvent,
 };
-use ms_core::ports::{AppEvent, AudioBackend, CoreError, EventSink, InputBackend};
+use ms_core::ports::{AppEvent, AudioBackend, CoreError, EventSink, InputBackend, RecordingSink};
 use ms_library::package;
 use ms_library::storage::{new_soundboard, Storage};
 use serde_json::{json, Map, Value};
@@ -24,8 +24,8 @@ use crate::event_loop::{handle_message, Ui};
 use crate::events::{ChannelSink, Message};
 use crate::ipc::{error_code, CommandError};
 use crate::state::{
-    check_audio_devices, load_profile, toggle_event, App, Core, HotkeyControl, InputControl,
-    InputEngine, Problem, ProblemKind,
+    check_audio_devices, load_profile, toggle_event, App, Core, DeadInput, HotkeyControl,
+    InputControl, InputEngine, Problem, ProblemKind,
 };
 use crate::tree;
 
@@ -147,9 +147,9 @@ impl InputBackend for FakeInput {
         self.log.push(format!("input.release_ptt {handle}"));
     }
 
-    fn start_recording(&self) -> Result<String, CoreError> {
+    fn start_recording(&self) -> Result<KeyRecordingSession, CoreError> {
         self.log.push("input.start_recording");
-        Ok("session".to_owned())
+        Ok(KeyRecordingSession::tracked("session"))
     }
 
     fn stop_recording(&self, _session_id: &str) {
@@ -159,6 +159,8 @@ impl InputBackend for FakeInput {
     fn stop_all_recording(&self) {
         self.log.push("input.stop_all_recording");
     }
+
+    fn set_text_input_active(&self, _active: bool) {}
 }
 
 /// The hotkeys of the application, which write down what they were given.
@@ -1114,6 +1116,9 @@ fn a_settings_draft_replaces_what_it_names_and_a_wrong_shape_rejects_it_whole() 
         core.save_settings(draft(&[
             ("mainDeviceVolume", json!(0.5)),
             ("pttKeys", json!([1, 2])),
+            ("closeAction", json!("exit")),
+            ("minimizeToTaskbar", json!(true)),
+            ("theme", json!("light")),
         ]))
         .unwrap()
     });
@@ -1123,6 +1128,9 @@ fn a_settings_draft_replaces_what_it_names_and_a_wrong_shape_rejects_it_whole() 
     assert_eq!(saved.main_device_volume, 0.5);
     assert_eq!(saved.ptt_keys, [1, 2]);
     assert_eq!(saved.main_device, "default");
+    assert_eq!(saved.close_action, CloseAction::Exit);
+    assert!(saved.minimize_to_taskbar);
+    assert_eq!(saved.theme, Theme::Light);
     assert_eq!(h.ui.names(), ["settingsChanged"]);
 
     let error = h
@@ -1130,6 +1138,8 @@ fn a_settings_draft_replaces_what_it_names_and_a_wrong_shape_rejects_it_whole() 
             core.save_settings(draft(&[
                 ("pttKeys", json!("not a list")),
                 ("mainDeviceVolume", json!(0.9)),
+                ("closeAction", json!("boom")),
+                ("theme", json!("neon")),
             ]))
         })
         .unwrap_err();
@@ -1138,7 +1148,13 @@ fn a_settings_draft_replaces_what_it_names_and_a_wrong_shape_rejects_it_whole() 
     assert_eq!(error.code, error_code::IPC_UNKNOWN);
     assert_eq!(h.app.settings().ptt_keys, [1, 2]);
     assert_eq!(h.app.settings().main_device_volume, 0.5);
+    assert_eq!(h.app.settings().theme, Theme::Light);
     assert_eq!(h.storage.load_settings().unwrap().main_device_volume, 0.5);
+    assert_eq!(
+        h.storage.load_settings().unwrap().close_action,
+        CloseAction::Exit
+    );
+    assert_eq!(h.storage.load_settings().unwrap().theme, Theme::Light);
 }
 
 #[test]
@@ -3295,4 +3311,113 @@ mod operation_ids {
             profile.soundboards.len()
         );
     }
+}
+
+// =====================================================================================
+// Recording without a hook
+// =====================================================================================
+
+/// The recording reports of a sink, as (uuid, completed, cancelled).
+fn recording_reports(sink: &RecordingSink) -> Vec<(String, bool, bool)> {
+    sink.take_events()
+        .into_iter()
+        .map(|event| match event {
+            AppEvent::KeyRecordingProgress(args) => (args.uuid, args.completed, args.cancelled),
+            other => panic!("only recording reports are made here, not {}", other.name()),
+        })
+        .collect()
+}
+
+#[test]
+fn without_a_hook_a_session_is_handed_out_that_the_window_reads_the_keys_of() {
+    let sink = Arc::new(RecordingSink::new());
+    let input = DeadInput::new(sink.clone());
+
+    // No hook: no push to talk, but a session all the same, under an id of its own, and with
+    // it said that no key will be reported for it.
+    assert!(input.hold_ptt(&[29]).is_err());
+    let session = input
+        .start_recording()
+        .expect("a session starts without a hook");
+    assert!(!session.hook_available);
+    assert!(
+        uuid::Uuid::parse_str(&session.session_id).is_ok_and(|uuid| uuid.get_version_num() == 4),
+        "the id is a random UUID, like `randomUUID()`"
+    );
+    let session_id = session.session_id.clone();
+    assert_eq!(
+        serde_json::to_value(&session).unwrap(),
+        json!({ "sessionId": session_id, "hookAvailable": false })
+    );
+    assert!(
+        recording_reports(&sink).is_empty(),
+        "no key is ever reported"
+    );
+
+    // Ended by its id, the session reports itself as given up once; nothing ends it again.
+    input.stop_recording(&session_id);
+    assert_eq!(
+        recording_reports(&sink),
+        [(session_id.clone(), false, true)]
+    );
+    input.stop_recording(&session_id);
+    input.stop_all_recording();
+    assert!(recording_reports(&sink).is_empty());
+}
+
+#[test]
+fn without_a_hook_every_session_is_given_up_exactly_once_however_it_ends() {
+    // One session ended by a stop, one by the window losing the focus, one replaced by the
+    // next: each has its one final report, and the id of a session that is over ends nothing.
+    let sink = Arc::new(RecordingSink::new());
+    let input = DeadInput::new(sink.clone());
+
+    let stopped = input.start_recording().unwrap().session_id;
+    input.stop_recording(&stopped);
+    assert_eq!(recording_reports(&sink), [(stopped.clone(), false, true)]);
+
+    let unfocused = input.start_recording().unwrap().session_id;
+    input.stop_all_recording();
+    input.stop_all_recording();
+    assert_eq!(recording_reports(&sink), [(unfocused, false, true)]);
+
+    let replaced = input.start_recording().unwrap().session_id;
+    input.stop_recording("no such session");
+    assert!(recording_reports(&sink).is_empty());
+
+    let over_it = input.start_recording().unwrap().session_id;
+    assert_eq!(recording_reports(&sink), [(replaced, false, true)]);
+    input.stop_recording(&over_it);
+    assert_eq!(recording_reports(&sink), [(over_it, false, true)]);
+}
+
+#[test]
+fn a_session_without_a_hook_reports_its_end_to_the_window() {
+    // What the application starts with when Windows does not take the hook: the engine is one
+    // without it, and what it reports travels like any event of an engine.
+    let mut h = Harness::new();
+    h.app
+        .set_input(Arc::new(DeadInput::new(Arc::new(ChannelSink(
+            h.app.channel(),
+        )))));
+
+    let session = h.app.input().start_recording().expect("a session starts");
+    assert!(!session.hook_available);
+    let session_id = session.session_id;
+    h.settle();
+    assert!(h.ui.take().is_empty(), "no key is reported without a hook");
+
+    // The window loses the focus: the session is given up, and the window hears of it once.
+    h.app.input().stop_all_recording();
+    h.settle();
+    assert_eq!(
+        h.ui.take(),
+        vec![(
+            "keyRecordingProgress".to_owned(),
+            json!({ "uuid": session_id, "combination": [], "completed": false, "cancelled": true })
+        )]
+    );
+    h.app.input().stop_all_recording();
+    h.settle();
+    assert!(h.ui.take().is_empty());
 }

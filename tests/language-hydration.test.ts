@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import english from "../locales/en.json";
 import russian from "../locales/ru.json";
 import {
-	all, click, mountApp, one, settle, textOf, type MockTransport,
+	all, byText, childRow, click, mountApp, one, rowOf, settle, soundItem, textOf, type MockTransport,
 } from "./helpers/app";
 
 let app!: MockTransport;
@@ -23,14 +23,16 @@ afterAll(async () => {
 describe("a window saved in Russian", () => {
 	beforeAll(async () => {
 		app = await mountApp({ settings: { locale: "ru" } }, transport => {
-			// The dictionary the backend sends: the language over English, with a wording of its
-			// own where a language pack changed one.
+			// An older executable has its own wording but lacks the new sound deletion messages.
+			const messages: Record<string, string> = { ...russian.messages, "sounds.title": "ТРЕКИ ({count})" };
+			delete messages["group.removeChildSound"];
+			delete messages["cards.deleteSound.confirmGroup"];
 			vi.spyOn(transport, "getLocalization").mockResolvedValue({
 				revision: 12,
 				requestedLocale: "ru",
 				locale: "ru",
 				languages: [{ locale: "ru", name: "Русский" }, { locale: "en", name: "English" }],
-				messages: { ...russian.messages, "sounds.title": "ТРЕКИ ({count})" },
+				messages,
 				diagnostics: [],
 			});
 		});
@@ -43,10 +45,34 @@ describe("a window saved in Russian", () => {
 		expect(textOf("ms-soundlist .groups-section .section-title")).toBe("Группы (3)");
 		// The markup of the page was translated after it was hydrated, not before.
 		expect(all("ms-titlebar button").map(button => button.getAttribute("aria-label")))
-			.toEqual(["Закрыть", "Развернуть или восстановить", "Свернуть"]);
+			.toEqual(["О программе SoundHotkeys v0.1.0", "Закрыть", "Свернуть"]);
 		expect(textOf("#button-openSettings span")).toBe("Настройки");
 		expect(textOf("#button-quitApp span")).toBe("Выход");
 		expect(textOf("#quicksettings .label")).toBe("Быстрые настройки");
+	});
+
+	test("uses bundled Russian for missing labels and the question when deleting a group member", async () => {
+		const group = rowOf("Reactions");
+		click(one("button.toggle", group));
+		await settle();
+		const remove = one<HTMLButtonElement>("button.child-remove", childRow(group, "r2"));
+		expect(remove.title).toBe("Удалить звук");
+		expect(remove.getAttribute("aria-label")).toBe("Удалить звук");
+		click(remove);
+		await settle();
+		const question = one("ms-confirmmodal");
+		expect(textOf(".modal-body p", question))
+			.toBe("Удалить звук reaction_02 из группы Reactions? Аудиофайл на диске останется на месте.");
+		click(byText("button", "Отмена", question));
+		expect(app.callsTo("deletePlayable")).toHaveLength(0);
+	});
+
+	test("labels deletion in the sound editor in Russian", async () => {
+		click(one("button.card-edit", soundItem("Applause")));
+		await settle();
+		const editor = one("ms-soundmodal");
+		expect(textOf(".modal-footer .button-warn", editor)).toBe("Удалить");
+		click(byText("button", "Закрыть", editor));
 	});
 
 	test("offers the languages the backend listed, in its order, in the settings", async () => {

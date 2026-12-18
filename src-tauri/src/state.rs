@@ -11,10 +11,11 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use ms_core::models::{
-    ActionName, GroupData, PlayableNode, PlaybackStateData, SettingsData, SoundData, SoundboardData,
+    ActionName, GroupData, KeyRecordingArgs, KeyRecordingSession, PlayableNode, PlaybackStateData,
+    SettingsData, SoundData, SoundboardData,
 };
 use ms_core::playback::{
     AudioDeviceInfo, AudioLaunchItem, DeviceSlot, OutputTargets, PlaybackEvent,
@@ -50,6 +51,9 @@ pub struct App {
     unloading: AtomicBool,
     /// The window was asked for while it was being unloaded.
     reopen: AtomicBool,
+    /// The minimize going on is the one a close asked for: it stays on the taskbar whatever
+    /// the settings say of minimizing, until the window is back.
+    taskbar_minimize: AtomicBool,
     /// The files of the profile could not all be copied before the migration saw them: none of
     /// them is saved, so that what is on disk stays as the fork left it.
     backup_blocked: bool,
@@ -74,6 +78,7 @@ impl App {
             shutting_down: AtomicBool::new(false),
             unloading: AtomicBool::new(false),
             reopen: AtomicBool::new(false),
+            taskbar_minimize: AtomicBool::new(false),
             backup_blocked,
         })
     }
@@ -193,6 +198,22 @@ impl App {
     pub fn take_reopen(&self) -> bool {
         self.reopen.swap(false, Ordering::SeqCst)
     }
+
+    /// Says the minimize under way is the one a close asked for.
+    pub fn begin_taskbar_minimize(&self) {
+        self.taskbar_minimize.store(true, Ordering::SeqCst);
+    }
+
+    /// Whether the minimize going on is the one a close asked for. It stays said until the
+    /// window is seen again: one minimize can report itself more than once.
+    pub fn is_taskbar_minimize(&self) -> bool {
+        self.taskbar_minimize.load(Ordering::SeqCst)
+    }
+
+    /// The window is back from its minimize.
+    pub fn end_taskbar_minimize(&self) {
+        self.taskbar_minimize.store(false, Ordering::SeqCst);
+    }
 }
 
 /// The input engine behind the port, as the playback engine holds it.
@@ -246,7 +267,8 @@ pub(crate) fn undo_change(
         )*};
     }
     undo!(
-        min_to_tray,
+        close_action,
+        minimize_to_taskbar,
         main_device,
         secondary_device,
         main_device_volume,
@@ -261,6 +283,7 @@ pub(crate) fn undo_change(
         window_position,
         window_is_maximized,
         locale,
+        theme,
     );
     // The quick actions go by key: only the ones this change moved are put back, and what a
     // hotkey toggled for another action meanwhile stays.
@@ -1323,7 +1346,7 @@ impl Core {
         // The engine lets the push to talk keys go when it is dropped, before the hook stops.
         let dead = PlaybackEngine::new(
             Arc::new(DeadAudio),
-            Arc::new(DeadInput),
+            Arc::new(DeadInput::new(Arc::new(ChannelSink(self.sender.clone())))),
             Arc::new(ChannelSink(self.sender.clone())),
         );
         drop(std::mem::replace(&mut self.engine, dead));
@@ -1424,8 +1447,47 @@ impl AudioBackend for DeadAudio {
 }
 
 /// An input engine without its hook: what the application starts with when Windows does not
-/// take the hook. Push to talk and key recording are refused, and nothing else is.
-pub struct DeadInput;
+/// take the hook. Push to talk is refused. Key recording is left to the window: a session
+/// starts under an id of its own, no key is ever reported for it, and it is given up —
+/// reported once, as any session is — when it is stopped or replaced.
+pub struct DeadInput {
+    /// The session the window was handed and has not ended yet.
+    session: Mutex<Option<String>>,
+    /// Where the end of a session is reported.
+    sink: Arc<dyn EventSink>,
+}
+
+impl DeadInput {
+    /// The engine without its hook, which reports the end of a recording session on `sink`.
+    pub fn new(sink: Arc<dyn EventSink>) -> Self {
+        Self {
+            session: Mutex::new(None),
+            sink,
+        }
+    }
+
+    /// Ends the session that runs, if `which` asks for it, and reports it as given up: the
+    /// one final report of the session, sent once the session is let go.
+    fn end(&self, which: impl FnOnce(&str) -> bool) {
+        let mut guard = self.session.lock().unwrap_or_else(PoisonError::into_inner);
+        let ended = guard
+            .as_deref()
+            .filter(|session| which(session))
+            .map(given_up);
+        if ended.is_some() {
+            *guard = None;
+        }
+        drop(guard);
+        if let Some(event) = ended {
+            self.sink.emit(event);
+        }
+    }
+}
+
+/// The final report of a session no hook reported the keys of: it was given up.
+fn given_up(uuid: &str) -> AppEvent {
+    AppEvent::KeyRecordingProgress(KeyRecordingArgs::given_up(uuid))
+}
 
 impl InputBackend for DeadInput {
     fn hold_ptt(&self, _keys: &[u32]) -> Result<String, CoreError> {
@@ -1436,15 +1498,28 @@ impl InputBackend for DeadInput {
 
     fn release_ptt(&self, _handle: &str) {}
 
-    fn start_recording(&self) -> Result<String, CoreError> {
-        Err(CoreError::Input(
-            "the keyboard hook is not running".to_owned(),
-        ))
+    fn start_recording(&self) -> Result<KeyRecordingSession, CoreError> {
+        // A session no hook reports the keys of, under an id of its own. One that was handed
+        // out before is replaced, and reports itself as given up.
+        let session = KeyRecordingSession::untracked();
+        let mut guard = self.session.lock().unwrap_or_else(PoisonError::into_inner);
+        let replaced = guard.replace(session.session_id.clone());
+        drop(guard);
+        if let Some(replaced) = replaced {
+            self.sink.emit(given_up(&replaced));
+        }
+        Ok(session)
     }
 
-    fn stop_recording(&self, _session_id: &str) {}
+    fn stop_recording(&self, session_id: &str) {
+        self.end(|session| session == session_id);
+    }
 
-    fn stop_all_recording(&self) {}
+    fn stop_all_recording(&self) {
+        self.end(|_| true);
+    }
+
+    fn set_text_input_active(&self, _active: bool) {}
 }
 
 /// A file of the profile that could not be dealt with, and what became of it.

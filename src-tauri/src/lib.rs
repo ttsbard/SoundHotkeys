@@ -92,17 +92,20 @@ pub fn run() {
         Err(error) => log::warn!("The output devices are not listed: {error}"),
     }
     tell_problems(&problems, locale);
+    // Until the hook is started — for good, if Windows does not take it — the input engine is
+    // one without a hook: its recording sessions are the window's to read the keys of.
+    let dead_input = Arc::new(DeadInput::new(Arc::new(ChannelSink(sender.clone()))));
     let app = App::new(
         storage,
         profile.settings,
         sender,
         audio,
-        Arc::new(DeadInput),
+        dead_input,
         profile.backup_blocked,
     );
 
     // The keyboard hook. Without it the application goes on all the same: the hotkeys are
-    // silent, and push to talk is refused.
+    // silent, push to talk is refused, and key recording is left to the window.
     let control: HotkeyControl = match hotkeys::start(&app, &profile.soundboards) {
         Ok((input, control)) => {
             app.set_input(input);

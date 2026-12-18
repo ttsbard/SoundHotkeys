@@ -20,23 +20,26 @@ afterEach(async () => {
 	window.history.replaceState(null, "", "/");
 });
 
-test("the page is brought up on the transport given, and follows what played before it existed", async () => {
-	// Only markup: nothing is upgraded until the interface is loaded.
-	document.documentElement.innerHTML = indexHtml;
-	expect(document.querySelector("ms-titlebar button")).toBeNull();
+	test("the page is brought up on the transport given, and follows what played before it existed", async () => {
+		// Only markup: nothing is upgraded until the interface is loaded. The icon of the
+		// application is the page's own; the name and the commands are not built yet.
+		document.documentElement.innerHTML = indexHtml;
+		expect(document.querySelectorAll("ms-titlebar button")).toHaveLength(1);
+		expect(document.getElementById("logo")).not.toBeNull();
+		expect(document.querySelector("ms-titlebar span")).toBeNull();
 
-	const transport = new MockTransport();
-	started.push(transport);
-	// A hotkey started a sound while no window existed.
-	transport.actions.play("s-applause");
+		const transport = new MockTransport();
+		started.push(transport);
+		// A hotkey started a sound while no window existed.
+		transport.actions.play("s-applause");
 
-	await boot(async () => transport);
-	await new Promise<void>(resolve => setTimeout(resolve, 0));
+		await boot(async () => transport);
+		await new Promise<void>(resolve => setTimeout(resolve, 0));
 
-	// The elements were defined after the transport was bound, and upgraded the markup.
-	expect(window.actions).toBe(transport.actions);
-	expect([...document.querySelectorAll("ms-titlebar button")].map(button => button.getAttribute("aria-label")))
-		.toEqual(["Close", "Maximize or restore", "Minimize"]);
+		// The elements were defined after the transport was bound, and upgraded the markup.
+		expect(window.actions).toBe(transport.actions);
+		expect([...document.querySelectorAll("ms-titlebar button")].map(button => button.getAttribute("aria-label")))
+			.toEqual(["About SoundHotkeys v0.1.0", "Close", "Minimize"]);
 	expect(document.querySelector("ms-soundlist .sounds-section .section-title")?.textContent).toBe("Sounds (4)");
 	expect(document.querySelectorAll("ms-soundlist ms-grouprow")).toHaveLength(3);
 	expect(document.querySelectorAll("ms-soundboardlist ms-soundboard")).toHaveLength(2);
@@ -46,6 +49,25 @@ test("the page is brought up on the transport given, and follows what played bef
 	// The copy that was started before the window was is followed from the start.
 	expect(document.querySelector("ms-seekbar")?.classList.contains("visible")).toBe(true);
 	expect(transport.playingInstanceIds()).toHaveLength(1);
+});
+
+test("the theme of the profile is applied when the window is created, and kept on the way back", async () => {
+	// A light profile: the window is created in it, as it is after a start and every time it
+	// comes back from the tray — the window owns no state of its own.
+	document.documentElement.innerHTML = indexHtml;
+	const light = new MockTransport({ settings: { theme: "light" } });
+	started.push(light);
+	await boot(async () => light);
+	await new Promise<void>(resolve => setTimeout(resolve, 0));
+	expect(document.documentElement.getAttribute("data-theme")).toBe("light");
+
+	// The dark profile is what the page starts with: no attribute at all.
+	document.documentElement.innerHTML = indexHtml;
+	const dark = new MockTransport({ settings: { theme: "dark" } });
+	started.push(dark);
+	await boot(async () => dark);
+	await new Promise<void>(resolve => setTimeout(resolve, 0));
+	expect(document.documentElement.hasAttribute("data-theme")).toBe(false);
 });
 
 test("a change of soundboard while the window loads never mixes the items of one with the other", async () => {

@@ -5,8 +5,9 @@
  */
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
-import { all, byText, choose, click, mountApp, nth, one, raise, settingsButton, settle, textOf, type MockTransport } from "./helpers/app";
+import { all, byText, choose, click, mountApp, nth, one, recordingSession, reportRecording, settingsButton, settle, textOf, type MockTransport } from "./helpers/app";
 import type { AudioDeviceInfo } from "../src/shared/models/dataInterfaces";
+import type { KeyRecordingSession } from "../src/shared/interfaces";
 import Keys from "../src/shared/keys";
 import KeyRecorder from "../src/renderer/elements/keyRecorder";
 
@@ -50,10 +51,10 @@ function holdDevices(): Array<(devices?: AudioDeviceInfo[]) => void> {
 //#region The recorder
 
 /** Holds the next answers of `startKeyRecordingSession`: each call is answered when its holder says so. */
-function holdStarts(): Array<(uuid: string) => void> {
-	const holders: Array<(uuid: string) => void> = [];
+function holdStarts(): Array<(session: KeyRecordingSession) => void> {
+	const holders: Array<(session: KeyRecordingSession) => void> = [];
 	vi.spyOn(window.actions, "startKeyRecordingSession").mockImplementation(() => new Promise(resolve => {
-		holders.push(uuid => resolve(uuid));
+		holders.push(session => resolve(session));
 	}));
 	return holders;
 }
@@ -80,13 +81,13 @@ describe("the devices listed while the settings are open", () => {
 		// Shown with the devices listed when the window loaded, not held back for a fresh listing.
 		expect(isOpen()).toBe(true);
 		expect(holders).toHaveLength(1);
-		expect(options(nth(`${form} ms-dropdown`, 1))).toEqual(["Default", "Speakers", "Headphones", "CABLE Input"]);
+		expect(options(nth(`${form} ms-dropdown`, 2))).toEqual(["Default", "Speakers", "Headphones", "CABLE Input"]);
 
 		// The hotkey is recorded while the listing is still on its way.
 		const ptt = recorders()[5]!;
 		click(ptt);
 		await settle();
-		app.pressKeys([91, 107]);
+		app.pressKeys([91]);
 		expect(ptt.classList.contains("recording")).toBe(true);
 
 		// The listing arrives: it refills the dropdowns, and nothing else.
@@ -95,9 +96,18 @@ describe("the devices listed while the settings are open", () => {
 		expect(isOpen()).toBe(true);
 		expect(ptt.classList.contains("recording")).toBe(true);
 		expect(app.callsTo("stopKeyRecordingSession")).toHaveLength(0);
+		// The keys heard so far are a preview of the recording, not the value of the field.
+		expect(keysOf(ptt)).toEqual(["F13"]);
+		expect(ptt.keys).toEqual([]);
+
+		// The last key comes back up: the recording ends by itself, and the field has it.
+		const [progress] = app.sentEvents("keyRecordingProgress");
+		reportRecording(progress!.uuid, [91, 107], "completed");
+		await settle();
+		expect(ptt.classList.contains("recording")).toBe(false);
+		expect(ptt.keys).toEqual([91, 107]);
 		expect(keysOf(ptt)).toEqual(["F13", "F24"]);
 
-		click(ptt);
 		byText<HTMLElement>(`${form} .settings-footer button`, "Save").click();
 		await settle();
 		expect(isOpen()).toBe(false);
@@ -109,13 +119,13 @@ describe("the devices listed while the settings are open", () => {
 		app.clearHistory();
 		const holders = holdDevices();
 		await openSettings();
-		choose(nth(`${form} ms-dropdown`, 1), "Headphones");
-		choose(nth(`${form} ms-dropdown`, 2), "CABLE Input");
+		choose(nth(`${form} ms-dropdown`, 2), "Headphones");
+		choose(nth(`${form} ms-dropdown`, 3), "CABLE Input");
 
 		holders[0]!(fullListing);
 		await settle();
-		expect(selected(nth(`${form} ms-dropdown`, 1))).toBe("Headphones");
-		expect(selected(nth(`${form} ms-dropdown`, 2))).toBe("CABLE Input");
+		expect(selected(nth(`${form} ms-dropdown`, 2))).toBe("Headphones");
+		expect(selected(nth(`${form} ms-dropdown`, 3))).toBe("CABLE Input");
 
 		// The rest of the draft is the user's: the listing does not touch it.
 		expect(app.callsTo("setMainDevice")).toHaveLength(0);
@@ -124,10 +134,10 @@ describe("the devices listed while the settings are open", () => {
 		// A device that is gone from the listing gives what is saved.
 		const again = holdDevices();
 		await openSettings();
-		choose(nth(`${form} ms-dropdown`, 1), "Headphones");
+		choose(nth(`${form} ms-dropdown`, 2), "Headphones");
 		again[0]!([{ id: "Speakers", name: "Speakers", isDefault: true }]);
 		await settle();
-		expect(selected(nth(`${form} ms-dropdown`, 1))).toBe("Default");
+		expect(selected(nth(`${form} ms-dropdown`, 2))).toBe("Default");
 		await closeSettings();
 	});
 
@@ -141,14 +151,14 @@ describe("the devices listed while the settings are open", () => {
 
 		const again = holdDevices();
 		await openSettings();
-		choose(nth(`${form} ms-dropdown`, 1), "Speakers");
-		choose(nth(`${form} ms-dropdown`, 2), "CABLE Input");
+		choose(nth(`${form} ms-dropdown`, 2), "Speakers");
+		choose(nth(`${form} ms-dropdown`, 3), "CABLE Input");
 
 		// The listing without the speakers, which still has what was picked for the secondary device.
 		again[0]!([{ id: "Headphones", name: "Headphones", isDefault: false }, fullListing[2]!]);
 		await settle();
-		expect(selected(nth(`${form} ms-dropdown`, 1))).toBe("Default");
-		expect(selected(nth(`${form} ms-dropdown`, 2))).toBe("CABLE Input");
+		expect(selected(nth(`${form} ms-dropdown`, 2))).toBe("Default");
+		expect(selected(nth(`${form} ms-dropdown`, 3))).toBe("CABLE Input");
 		expect(app.callsTo("setSecondaryDevice")).toHaveLength(0);
 
 		// The pick is what gets saved, not what was saved before.
@@ -162,7 +172,7 @@ describe("the devices listed while the settings are open", () => {
 		app.clearHistory();
 		const holders = holdDevices();
 		await openSettings();
-		const listedWhenOpened = options(nth(` ms-dropdown`, 1));
+		const listedWhenOpened = options(nth(` ms-dropdown`, 2));
 		await closeSettings();
 		expect(isOpen()).toBe(false);
 
@@ -170,13 +180,13 @@ describe("the devices listed while the settings are open", () => {
 		// The answer to the first opening: the form is a new draft, and does not take it.
 		holders[0]!([{ id: "Stale", name: "Stale", isDefault: false }]);
 		await settle();
-		expect(options(nth(` ms-dropdown`, 1))).toEqual(listedWhenOpened);
+		expect(options(nth(` ms-dropdown`, 2))).toEqual(listedWhenOpened);
 		expect(holders).toHaveLength(2);
 
 		// The answer to the opening that is on is taken.
 		holders[1]!([{ id: "Fresh", name: "Fresh", isDefault: true }]);
 		await settle();
-		expect(options(nth(`${form} ms-dropdown`, 1))).toEqual(["Default", "Fresh"]);
+		expect(options(nth(`${form} ms-dropdown`, 2))).toEqual(["Default", "Fresh"]);
 		await closeSettings();
 	});
 });
@@ -272,24 +282,25 @@ describe("a key recorder", () => {
 		app.clearHistory();
 		const holders = holdStarts();
 		const recorder = recorders()[0]!;
-		const before = keysOf(recorder);
 		click(recorder);
 		expect(KeyRecorder.hasActiveRecorder).toBe(true);
 		// On its way from the backend, before the recorder knows which session is its own.
-		raise("keyRecordingProgress", { uuid: "early-session", combination: [59] });
+		reportRecording("early-session", [59]);
 		expect(recorder.isRecording).toBe(true);
 		// Nothing is shown until the session is known to be this recorder's.
-		expect(keysOf(recorder)).toEqual(before);
+		expect(keysOf(recorder)).toEqual([]);
 
-		holders[0]!("early-session");
+		holders[0]!(recordingSession("early-session"));
 		await settle();
-		expect(recorder.keys).toEqual([59]);
+		// The keys heard are a preview of the recording; the field takes them in when it is over.
+		expect(recorder.keys).toEqual([]);
 		expect(keysOf(recorder)).toEqual(["F1"]);
 		expect(KeyRecorder.hasActiveRecorder).toBe(true);
 
 		// Keys of other sessions are not its own.
-		raise("keyRecordingProgress", { uuid: "another-session", combination: [60] });
-		expect(recorder.keys).toEqual([59]);
+		reportRecording("another-session", [60]);
+		expect(keysOf(recorder)).toEqual(["F1"]);
+		expect(recorder.keys).toEqual([]);
 
 		recorder.stop();
 		expect(KeyRecorder.hasActiveRecorder).toBe(false);
@@ -302,11 +313,11 @@ describe("a key recorder", () => {
 		const recorder = recorders()[0]!;
 		recorder.keys = [42];
 		click(recorder);
-		raise("keyRecordingProgress", { uuid: "early-session", combination: [59] });
+		reportRecording("early-session", [59]);
 		recorder.stop();
 		expect(KeyRecorder.hasActiveRecorder).toBe(false);
 
-		holders[0]!("early-session");
+		holders[0]!(recordingSession("early-session"));
 		await settle();
 		expect(recorder.keys).toEqual([42]);
 		expect(recorder.isRecording).toBe(false);
@@ -314,7 +325,7 @@ describe("a key recorder", () => {
 		expect(app.callsTo("stopKeyRecordingSession")).toEqual([["early-session"]]);
 
 		// A stopped recorder takes no progress from sessions it does not hold.
-		raise("keyRecordingProgress", { uuid: "early-session", combination: [59] });
+		reportRecording("early-session", [59]);
 		expect(recorder.keys).toEqual([42]);
 	});
 
@@ -324,12 +335,14 @@ describe("a key recorder", () => {
 		click(r);
 		r.stop();
 		click(r);
-		raise("keyRecordingProgress", { uuid: "B", combination: [59] });
-		h[0]!("A");
+		reportRecording("B", [59]);
+		h[0]!(recordingSession("A"));
 		await settle();
-		h[1]!("B");
+		h[1]!(recordingSession("B"));
 		await settle();
-		expect(r.keys).toEqual([59]);
+		// The preview of the session that is B's is shown; the field itself still holds nothing.
+		expect(keysOf(r)).toEqual(["F1"]);
+		expect(r.keys).toEqual([]);
 		r.stop();
 	});
 
@@ -339,6 +352,128 @@ describe("a key recorder", () => {
 			"F13", "F14", "F15", "F16", "F17", "F18", "F19", "F20", "F21", "F22", "F23", "F24",
 		]);
 		expect(Keys.toKeyStringArray([91, 107])).toEqual(["F13", "F24"]);
+	});
+});
+
+//#endregion
+
+//#region One physical key under two key names (docs/research/1e16e49/gemini/01-recording.org)
+
+/** Numpad1 goes down, Num Lock is pressed and let go under it, and Numpad1 comes up renamed
+ * to End: one physical key, of which Windows reports a different `key` than it did as it went
+ * down. The pairs the page hears, in the order of the story. */
+function numpadStory(key: (type: string, code: string, k?: string) => boolean): void {
+	key("keydown", "Numpad1", "1");
+	key("keydown", "NumLock", "NumLock");
+	key("keyup", "NumLock", "NumLock");
+	key("keyup", "Numpad1", "End");
+}
+
+describe("one physical key under two key names", () => {
+	const press = (type: string, init: KeyboardEventInit): boolean =>
+		document.dispatchEvent(new KeyboardEvent(type, { bubbles: true, cancelable: true, ...init }));
+	const key = (type: string, code: string, k: string = code): boolean => press(type, { code, key: k });
+
+	beforeEach(async () => {
+		vi.restoreAllMocks();
+		// A window of its own, whatever the test before left open.
+		if (isOpen()) await closeSettings();
+		await openSettings();
+	});
+
+	test("the hook ends session s with the latched chord [79, 69] whatever the page heard", async () => {
+		app.clearHistory();
+		const recorder = recorders()[0]!;
+		const recorded = vi.fn();
+		recorder.onRecorded.addHandler(recorded);
+		const holders = holdStarts();
+		click(recorder);
+		holders[0]!(recordingSession("s", true));
+		await settle();
+		expect(recorder.isRecording).toBe(true);
+
+		// The hook reports the keys, so the webview decides nothing of the session — not of
+		// its keys, and not of its end, whatever the renamed keyup of Numpad1 looks like.
+		numpadStory(key);
+
+		// The hook latched the chord [Numpad 1, Num Lock] and ends the session with it, once.
+		reportRecording("s", [79, 69], "completed");
+		await settle();
+
+		expect(recorder.isRecording).toBe(false);
+		expect(KeyRecorder.hasActiveRecorder).toBe(false);
+		expect(recorder.keys).toEqual([79, 69]);
+		expect(keysOf(recorder)).toEqual(["Numpad 1", "Num Lock"]);
+		expect(recorded).toHaveBeenCalledTimes(1);
+		expect(recorded).toHaveBeenCalledWith({ keys: [79, 69], previousKeys: [] });
+		// The session ended by itself on the backend: the window closes nothing and saves nothing.
+		expect(app.callsTo("stopKeyRecordingSession")).toHaveLength(0);
+		expect(app.callsTo("saveSettings")).toHaveLength(0);
+	});
+
+	test("without a hook the webview itself ends the story on the keyup of End, and closes session s", async () => {
+		app.clearHistory();
+		const recorder = recorders()[0]!;
+		const recorded = vi.fn();
+		recorder.onRecorded.addHandler(recorded);
+		const holders = holdStarts();
+		click(recorder);
+		holders[0]!(recordingSession("s", false));
+		await settle();
+
+		// The keyup is matched by the physical code the key went down under, never coded again
+		// from the `key` it carries now: the recording ends with every key back up.
+		numpadStory(key);
+		expect(recorder.isRecording).toBe(false);
+		expect(recorder.keys).toEqual([79, 69]);
+		expect(keysOf(recorder)).toEqual(["Numpad 1", "Num Lock"]);
+		expect(recorded).toHaveBeenCalledTimes(1);
+		expect(recorded).toHaveBeenCalledWith({ keys: [79, 69], previousKeys: [] });
+
+		// The window ended the session itself, so it closes it by its id.
+		expect(app.callsTo("stopKeyRecordingSession")).toEqual([["s"]]);
+		// The given-up report of the session the field is done with changes nothing.
+		reportRecording("s", [], "cancelled");
+		await settle();
+		expect(recorder.isRecording).toBe(false);
+		expect(recorder.keys).toEqual([79, 69]);
+		expect(recorded).toHaveBeenCalledTimes(1);
+	});
+
+	test("a completed report before the last keyup ends session s once, and the late keyup ends nothing", async () => {
+		app.clearHistory();
+		const recorder = recorders()[0]!;
+		const recorded = vi.fn();
+		recorder.onRecorded.addHandler(recorded);
+		const holders = holdStarts();
+		click(recorder);
+		holders[0]!(recordingSession("s", true));
+		await settle();
+
+		key("keydown", "Numpad1", "1");
+		reportRecording("s", [79]);
+		key("keydown", "NumLock", "NumLock");
+		reportRecording("s", [79, 69]);
+		key("keyup", "NumLock", "NumLock");
+
+		// The hook ends the session with the chord it latched before Numpad1 was seen up.
+		reportRecording("s", [79, 69], "completed");
+		await settle();
+		expect(recorder.isRecording).toBe(false);
+		expect(recorder.keys).toEqual([79, 69]);
+		expect(recorded).toHaveBeenCalledTimes(1);
+
+		// The keyup that arrives after — renamed to End, as Num Lock left it — and a terminal
+		// report behind the one the session had end nothing a second time.
+		key("keyup", "Numpad1", "End");
+		reportRecording("s", [79, 69], "completed");
+		await settle();
+		expect(recorder.isRecording).toBe(false);
+		expect(recorder.keys).toEqual([79, 69]);
+		expect(recorded).toHaveBeenCalledTimes(1);
+
+		// The keys of the page are the page's again: the capture went with the session.
+		expect(key("keydown", "KeyA", "a")).toBe(true);
 	});
 });
 

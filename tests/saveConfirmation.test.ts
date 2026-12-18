@@ -28,6 +28,21 @@ const groupEditor = "ms-groupmodal";
 const soundboardEditor = "ms-soundboardmodal";
 const nameInput = (selector: string): HTMLInputElement => one<HTMLInputElement>(`${selector} ms-textfield input`);
 const isOpen = (selector: string): boolean => document.querySelector(selector) !== null;
+/** The command of an open card menu by what it says: the icon of the item is not the label. */
+const cardMenuItem = (menu: Element, label: string): HTMLButtonElement => {
+	const item = all<HTMLButtonElement>("button", menu)
+		.find(candidate => candidate.querySelector("span")?.textContent === label);
+	if (!item) throw new Error(`The card menu has no "${label}".`);
+	return item;
+};
+/** Opens the editor of a sound the way the card of the sound does it. */
+const openSoundEditor = async (name: string): Promise<void> => {
+	soundItem(name).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+	await settle();
+	click(cardMenuItem(one(".card-context-menu"), "Edit"));
+	await settle();
+	expect(isOpen(soundEditor)).toBe(true);
+};
 /** The editor is removed once its closing animation is over, 300 ms at most. */
 const isClosed = async (selector: string): Promise<boolean> => {
 	await new Promise(resolve => setTimeout(resolve, 350));
@@ -48,9 +63,7 @@ const namesOf = async (uuid: string): Promise<string[]> =>
 describe("the editor of a sound", () => {
 	test("stays with the draft when the change is refused, and closes once a retry is taken", async () => {
 		app.clearHistory();
-		soundItem("Laugh").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
-		await settle();
-		expect(isOpen(soundEditor)).toBe(true);
+		await openSoundEditor("Laugh");
 
 		typeInto(nameInput(soundEditor), "Laughing");
 		app.failNext("editPlayable", refused);
@@ -75,10 +88,12 @@ describe("the editor of a sound", () => {
 
 	test("stays open when the removal is refused, and closes once a retry is taken", async () => {
 		app.clearHistory();
-		soundItem("Drum roll").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
-		await settle();
+		await openSoundEditor("Drum roll");
 		app.failNext("deletePlayable", gone);
-		click(byText<HTMLButtonElement>("button", "Remove", one(soundEditor)));
+		click(byText<HTMLButtonElement>("button", "Delete", one(soundEditor)));
+		await settle();
+		// The deletion asks first: the confirmation goes through, and then the refusal is told.
+		click(byText<HTMLButtonElement>("button", "Delete", one("ms-confirmmodal")));
 		await settle();
 
 		expect(isOpen(soundEditor)).toBe(true);
@@ -87,7 +102,9 @@ describe("the editor of a sound", () => {
 		await readMessage();
 		await settle();
 
-		click(byText<HTMLButtonElement>("button", "Remove", one(soundEditor)));
+		click(byText<HTMLButtonElement>("button", "Delete", one(soundEditor)));
+		await settle();
+		click(byText<HTMLButtonElement>("button", "Delete", one("ms-confirmmodal")));
 		expect(await isClosed(soundEditor)).toBe(true);
 		expect(app.callsTo("deletePlayable")).toHaveLength(2);
 		expect(await namesOf("board-default")).not.toContain("Drum roll");

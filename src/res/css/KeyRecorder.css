@@ -1,42 +1,76 @@
 ms-keyrecorder {
-    display: block;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
     border: 1px solid var(--color-darkL);
     border-radius: 4px;
-    padding: 4px;
+    padding: 4px 6px;
     background-color: var(--color-normalD);
     color: var(--color-gray);
     outline: none;
     transition: 0.2s all;
     font-size: 13px;
+    cursor: pointer;
 }
 
 ms-keyrecorder:hover {
     border: 1px solid var(--color-red);
 }
 
-ms-keyrecorder:hover>.keyrecorder-indicator {
-    font-size: 11px;
-    margin: 2px;
-    padding: 3px 8px;
+.keyrecorder-label {
+    flex: 1 1 auto;
+    /* The label makes way before the keys do: it is the first to be cut short, so the
+       key caps hold one area instead of wrapping under the buttons. */
+    min-width: 0;
+    margin: 0 2px;
+    line-height: 23px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
-.keyrecorder-label {
-    vertical-align: middle;
-    margin-left: 4px;
-    line-height: 23px;
+.keyrecorder-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 4px;
+    margin-left: auto;
+}
+
+/* The two buttons of the field are always on show, however narrow it is: a recording is
+   started and cancelled with one, and what the field holds is dropped with the other.
+   Both are as wide as the widest of their names: their width does not change when the
+   recording starts or ends, and the keys keep one right edge. */
+.keyrecorder-indicator,
+.keyrecorder-clear {
+    flex: none;
+    box-sizing: border-box;
+    min-width: 88px;
+    border: none;
+    border-radius: 3px;
+    padding: 3px 8px;
+    font-family: inherit;
+    font-size: 11px;
+    line-height: 1.5;
+    text-transform: uppercase;
+    color: var(--color-white);
+    background-color: var(--color-light);
+    outline: none;
+    cursor: pointer;
+    transition: all 0.15s;
+    transition-timing-function: cubic-bezier(0.07, 0.91, 0.1, 1.19);
+}
+
+.keyrecorder-clear:hover {
+    filter: brightness(125%);
 }
 
 .keyrecorder-indicator {
-    font-size: 0;
-    float: right;
     background-color: var(--color-red);
-    padding: 5.5px;
-    border-radius: 9.5px;
-    margin: 6px;
-    transition: all 0.15s;
-    color: var(--color-white);
-    transition-timing-function: cubic-bezier(0.07, 0.91, 0.1, 1.19);
-    text-transform: uppercase;
+    /* The red command of the field is the accent: what is written on it keeps its color in
+       both themes. */
+    color: var(--color-on-accent);
 }
 
 .recording {
@@ -46,7 +80,7 @@ ms-keyrecorder:hover>.keyrecorder-indicator {
     animation-iteration-count: infinite;
 }
 
-.recording>.keyrecorder-indicator {
+.recording .keyrecorder-indicator {
     border-radius: 1.5px;
 }
 
@@ -63,7 +97,7 @@ ms-keyrecorder:hover>.keyrecorder-indicator {
 }
 
 ms-keyrecorder .key {
-    margin-right: 2px;
+    flex: none;
 }
 
 .key {

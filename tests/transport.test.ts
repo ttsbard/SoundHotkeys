@@ -23,7 +23,7 @@ describe("the contract", () => {
 	});
 
 	test("gives every action but the window's own a command of the backend", () => {
-		const windowActions = ["minimize", "toggleMaximizedState", "close", "zoomIncrement", "zoomSet", "zoomGet", "zoomReset"];
+		const windowActions = ["minimize", "toggleMaximizedState", "close", "startWindowDrag", "zoomIncrement", "zoomSet", "zoomGet", "zoomReset"];
 		expect(Object.keys(commandNames).sort()).toEqual(actionsKeys.filter(name => !windowActions.includes(name)).sort());
 		// A command is in snake_case, named after its action as a rule: what `#[tauri::command]`s
 		// answer to.
@@ -116,8 +116,8 @@ describe("the commands of the backend", () => {
 		await actions.addSounds([{ uuid: "a", name: "a", volume: 1, keys: [], path: "C:\\a.mp3", isGroup: false }], "g", false, 2);
 		expect(invoke).toHaveBeenLastCalledWith("add_sounds", { playables: [expect.objectContaining({ uuid: "a" })], destinationId: "g", moveFile: false, startIndex: 2 });
 
-		await actions.saveSettings({ minToTray: false });
-		expect(invoke).toHaveBeenLastCalledWith("save_settings", { settings: { minToTray: false } });
+		await actions.saveSettings({ minimizeToTaskbar: false });
+		expect(invoke).toHaveBeenLastCalledWith("save_settings", { settings: { minimizeToTaskbar: false } });
 		await actions.seek("instance", 1500);
 		expect(invoke).toHaveBeenLastCalledWith("seek", { instanceId: "instance", positionMs: 1500 });
 		await actions.getContainerItems("g");
@@ -165,6 +165,7 @@ describe("the transport inside Tauri", () => {
 			minimize: vi.fn(async () => undefined),
 			toggleMaximize: vi.fn(async () => undefined),
 			close: vi.fn(async () => undefined),
+			startDragging: vi.fn(async () => undefined),
 			isMaximized: vi.fn(async () => false),
 			onResized: vi.fn(async (handler: () => void) => { resized = handler; return () => undefined; }),
 			onFocusChanged: vi.fn(async (handler: (event: { payload: boolean }) => void) => { focused = handler; return () => undefined; }),
@@ -185,10 +186,12 @@ describe("the transport inside Tauri", () => {
 		transport.actions.minimize();
 		transport.actions.toggleMaximizedState();
 		transport.actions.close();
+		transport.actions.startWindowDrag();
 		await Promise.resolve();
 		expect(tauri.windowApi.minimize).toHaveBeenCalledTimes(1);
 		expect(tauri.windowApi.toggleMaximize).toHaveBeenCalledTimes(1);
 		expect(tauri.windowApi.close).toHaveBeenCalledTimes(1);
+		expect(tauri.windowApi.startDragging).toHaveBeenCalledTimes(1);
 	});
 
 	test("routes what the backend emits to the sink, under the name of the event", async () => {

@@ -85,8 +85,20 @@ export type PlaybackEvent =
 export const locales = ["en", "ru"] as const;
 export type Locale = (typeof locales)[number];
 
+/** What a close of the window does: the cross of the title bar and Alt+F4. */
+export type CloseAction = "tray" | "minimize" | "exit";
+
+/** The colors of the interface. The attribute of the root element is what `vars.css` goes by
+ * (`src/renderer/util/theme.ts`); a profile saved without it is dark. */
+export const themes = ["dark", "light"] as const;
+export type Theme = (typeof themes)[number];
+
 export interface ISettingsData {
-	minToTray: boolean,
+	/** What a close of the window (the cross of the title bar, Alt+F4) does. */
+	closeAction: CloseAction,
+	/** Whether minimizing keeps the window on the taskbar. Without it the window goes to the
+	 * tray instead, and only the tray is left of it. */
+	minimizeToTaskbar: boolean,
 	mainDevice: string,
 	secondaryDevice: string,
 	mainDeviceVolume: number,
@@ -110,6 +122,9 @@ export interface ISettingsData {
 	quickActionStates: Partial<Record<ActionName, boolean>>,
 	/** The language of the interface. A profile saved without it is English. */
 	locale: Locale,
+	/** The colors of the interface: dark by default, or light. Applied at startup, on the
+	 * window that comes back from the tray, and on every save. */
+	theme: Theme,
 }
 
 export type OptionalSettings = Optional<ISettingsData>;

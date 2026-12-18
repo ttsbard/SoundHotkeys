@@ -70,6 +70,22 @@ pub fn by_vk(vk: u32, extended: bool) -> Option<&'static KeyDef> {
         .or_else(|| TABLE.iter().find(|key| key.vk == vk))
 }
 
+/// The other self of a key of the numeric keypad: the key with Num Lock on, and the same key
+/// acting as a navigation key with it off. A key that is held while Num Lock is toggled comes
+/// up under the other code, whichever way the lock went. `None` for every other key: the
+/// dedicated navigation keys are keys of their own.
+pub fn numpad_twin(code: u32) -> Option<u32> {
+    NUMPAD_TWINS.iter().find_map(|&(locked, unlocked)| {
+        if locked == code {
+            Some(unlocked)
+        } else if unlocked == code {
+            Some(locked)
+        } else {
+            None
+        }
+    })
+}
+
 /// What the fork shows for a keycode: `"?"` when it is not known (`Keys.getKeyName`).
 pub fn key_name(code: u32) -> &'static str {
     by_code(code).map_or("?", |key| key.name)
@@ -385,6 +401,23 @@ static TABLE: &[KeyDef] = &[
     // Not in keys.ts: the launcher keys.
     key(57377, "Calculator", VK_LAUNCH_APP2, true),
     key(57452, "Mail", VK_LAUNCH_APP1, true),
+];
+
+/// The pairs of the numeric keypad: the key with Num Lock on, and its code of the
+/// `0xEE00 | scan code` family, the key acting as a navigation key with Num Lock off
+/// ([`numpad_twin`]). The dedicated navigation keys (the extended codes) are in no pair.
+static NUMPAD_TWINS: &[(u32, u32)] = &[
+    (71, 60999), // Numpad 7, Home
+    (72, 61000), // Numpad 8, Up
+    (73, 61001), // Numpad 9, PgUp
+    (75, 61003), // Numpad 4, Left
+    (76, 57420), // Numpad 5, Numpad Mid
+    (77, 61005), // Numpad 6, Right
+    (79, 61007), // Numpad 1, End
+    (80, 61008), // Numpad 2, Down
+    (81, 61009), // Numpad 3, PgDn
+    (82, 61010), // Numpad 0, Ins
+    (83, 61011), // Numpad ., Del
 ];
 
 #[cfg(test)]
@@ -777,5 +810,47 @@ mod tests {
         assert_eq!(by_vk(VK_OEM_102, false).unwrap().code, 3654);
         assert_eq!(by_vk(VK_F13, false).unwrap().name, "F13");
         assert_eq!(by_vk(VK_BROWSER_BACK, true).unwrap().name, "Browser Back");
+    }
+
+    #[test]
+    fn a_numpad_key_has_its_other_self_under_num_lock() {
+        // (the key with Num Lock on, the same key with it off): what the hook reports for the
+        // one physical key before and after the lock was toggled under it.
+        let twins = [
+            (82, 61010), // Numpad 0, Ins
+            (79, 61007), // Numpad 1, End
+            (80, 61008), // Numpad 2, Down
+            (81, 61009), // Numpad 3, PgDn
+            (75, 61003), // Numpad 4, Left
+            (76, 57420), // Numpad 5, Numpad Mid
+            (77, 61005), // Numpad 6, Right
+            (71, 60999), // Numpad 7, Home
+            (72, 61000), // Numpad 8, Up
+            (73, 61001), // Numpad 9, PgUp
+            (83, 61011), // Numpad ., Del
+        ];
+        for (locked, unlocked) in twins {
+            assert_eq!(numpad_twin(locked), Some(unlocked), "code {locked}");
+            assert_eq!(numpad_twin(unlocked), Some(locked), "code {unlocked}");
+
+            // One physical key seen two ways: a different virtual-key code each, and neither
+            // extended, which is what keeps them apart from the dedicated navigation keys.
+            let (locked, unlocked) = (by_code(locked).unwrap(), by_code(unlocked).unwrap());
+            assert_ne!(locked.vk, unlocked.vk);
+            assert!(!locked.extended && !unlocked.extended);
+        }
+
+        // What the hook names each of them, as `RawKey::keycode` asks.
+        assert_eq!(by_vk(VK_NUMPAD1, false).unwrap().code, 79);
+        assert_eq!(by_vk(VK_END, false).unwrap().code, 61007);
+
+        // Every other key is only itself: Escape, Return and Numpad Enter, the numpad
+        // operators, a letter, and the dedicated navigation keys of every family.
+        for code in [
+            1, 28, 3612, 3637, 55, 74, 78, 30, 3663, 207, 3655, 199, 57416, 200, 211,
+        ] {
+            assert_eq!(numpad_twin(code), None, "code {code}");
+        }
+        assert_eq!(numpad_twin(0), None);
     }
 }

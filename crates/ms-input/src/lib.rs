@@ -14,10 +14,11 @@
 //! * [`recorder`] reports the keys that are down to the key recording sessions.
 //! * [`ptt`] holds the push to talk keys down through `SendInput`.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use ms_core::{
-    models::SettingsData,
+    models::{KeyRecordingSession, SettingsData},
     ports::{CoreError, EventSink, InputBackend},
 };
 
@@ -33,23 +34,37 @@ mod recorder;
 pub use handler::{HotkeyHandler, HotkeyTarget};
 
 /// What the dispatcher thread of the hook does with a key: the key goes into the combination,
-/// and when the event completes one, the recording session hears of it and, unless one runs,
-/// the hotkeys too — `updateRecordingSessions` before `sendKeybindPressed`, as in the fork.
+/// and every change of it reaches the recording session — on the way down and on the way up
+/// alike, whatever the release setting says; an Escape that goes down under a session gives
+/// the session up; and when the event completes a combination, the hotkeys hear of it too,
+/// unless a session or a text field has the keys — `updateRecordingSessions` before
+/// `sendKeybindPressed`, as in the fork.
 fn dispatch_key(
     tracker: &Mutex<KeyTracker>,
     recorder: &KeyRecorder,
     handler: &HotkeyHandler,
+    text_input_active: &AtomicBool,
     key: RawKey,
 ) {
-    let recording_active = recorder.is_active();
-    let (pressed, owned_by_recording) =
-        hook::lock_tracker(tracker).handle_with_recording(key, recording_active);
-    let Some(combination) = pressed else {
+    // The tracker hears of every key all the same, so it never loses the keys held or the
+    // modifiers; only what the combinations set off is held back.
+    let suppressed = recorder.is_active() || text_input_active.load(Ordering::Acquire);
+    let handled = hook::lock_tracker(tracker).handle_with_recording(key, suppressed);
+    // Escape, as it goes down under a session, gives the session up: the key is what cancels
+    // a recording with, and no part of one. Only a press does — the repeat of an Escape held
+    // before the session changes nothing, and cancels nothing.
+    let cancelled = key.down && handled.changed && key.is_escape() && recorder.cancel();
+    // The session hears of every key that changes what is down — a press and a release
+    // alike. A session that started in the race between the check above and here takes its
+    // keys all the same.
+    let recorded = cancelled || (handled.changed && recorder.update_state(&handled.held, key.down));
+    let Some(combination) = handled.pressed else {
         return;
     };
-    // While a session records, the keys are its: no hotkey fires under the recorder. Nor does
-    // the release of a press that was the recorder's, once the session has ended under it.
-    if recorder.update(&combination) || recording_active || owned_by_recording {
+    // While a session records or a text field has the keys, they are not the hotkeys'. Nor is
+    // the release of a press that was theirs, once the recording or the typing has ended
+    // under it.
+    if recorded || suppressed || handled.owned_by_recording {
         return;
     }
     handler.handle_keybind_pressed(&combination);
@@ -62,6 +77,8 @@ pub struct Win32Input {
     recorder: Arc<KeyRecorder>,
     handler: Arc<HotkeyHandler>,
     ptt: VirtualPtt,
+    /// Whether a text field of the window has the focus: the dispatcher reads it at every key.
+    text_input_active: Arc<AtomicBool>,
     hook: Option<hook::KeyboardHook>,
 }
 
@@ -80,9 +97,17 @@ impl Win32Input {
             hook::is_key_down,
         )));
         let recorder = Arc::new(KeyRecorder::new(sink));
+        let text_input_active = Arc::new(AtomicBool::new(false));
         let listener: hook::KeyListener = {
-            let (tracker, recorder, handler) = (tracker.clone(), recorder.clone(), handler.clone());
-            Box::new(move |key| dispatch_key(&tracker, &recorder, &handler, key))
+            let (tracker, recorder, handler, text_input_active) = (
+                tracker.clone(),
+                recorder.clone(),
+                handler.clone(),
+                text_input_active.clone(),
+            );
+            Box::new(move |key| {
+                dispatch_key(&tracker, &recorder, &handler, &text_input_active, key)
+            })
         };
         let hook = hook::KeyboardHook::start(listener)?;
         Ok(Self {
@@ -90,6 +115,7 @@ impl Win32Input {
             recorder,
             handler,
             ptt: VirtualPtt::new(),
+            text_input_active,
             hook: Some(hook),
         })
     }
@@ -137,8 +163,8 @@ impl InputBackend for Win32Input {
         self.ptt.release(handle);
     }
 
-    fn start_recording(&self) -> Result<String, CoreError> {
-        Ok(self.recorder.start())
+    fn start_recording(&self) -> Result<KeyRecordingSession, CoreError> {
+        Ok(KeyRecordingSession::tracked(self.recorder.start()))
     }
 
     fn stop_recording(&self, session_id: &str) {
@@ -147,6 +173,10 @@ impl InputBackend for Win32Input {
 
     fn stop_all_recording(&self) {
         self.recorder.stop_all();
+    }
+
+    fn set_text_input_active(&self, active: bool) {
+        self.text_input_active.store(active, Ordering::Release);
     }
 }
 
@@ -183,8 +213,12 @@ mod tests {
     impl EventSink for Log {
         fn emit(&self, event: AppEvent) {
             match event {
+                AppEvent::KeyRecordingProgress(args) if args.cancelled => {
+                    self.push(format!("recording {} given up", args.uuid));
+                }
                 AppEvent::KeyRecordingProgress(args) => {
-                    self.push(format!("recorded {:?}", args.combination));
+                    let done = if args.completed { " (done)" } else { "" };
+                    self.push(format!("recorded {:?}{done}", args.combination));
                 }
                 other => self.push(other.name().to_owned()),
             }
@@ -211,6 +245,7 @@ mod tests {
         tracker: Arc<Mutex<KeyTracker>>,
         recorder: Arc<KeyRecorder>,
         handler: Arc<HotkeyHandler>,
+        text_input_active: Arc<AtomicBool>,
         log: Arc<Log>,
     }
 
@@ -223,13 +258,25 @@ mod tests {
                 ))),
                 recorder: Arc::new(KeyRecorder::new(log.clone())),
                 handler: Arc::new(HotkeyHandler::new(log.clone(), settings, &[])),
+                text_input_active: Arc::new(AtomicBool::new(false)),
                 log,
             }
         }
 
         /// What the dispatcher thread of the hook does with a key.
         fn dispatch(&self, key: RawKey) {
-            dispatch_key(&self.tracker, &self.recorder, &self.handler, key);
+            dispatch_key(
+                &self.tracker,
+                &self.recorder,
+                &self.handler,
+                &self.text_input_active,
+                key,
+            );
+        }
+
+        /// What [`InputBackend::set_text_input_active`] does.
+        fn set_text_input_active(&self, active: bool) {
+            self.text_input_active.store(active, Ordering::Release);
         }
     }
 
@@ -250,45 +297,79 @@ mod tests {
         parts.dispatch(key(0x20, true));
         assert_eq!(parts.log.take(), ["recorded [29, 57]"]);
 
-        // A repeat of the key that is held, and the keys that come up, say nothing.
+        // A repeat of the key that is held says nothing new, and a release that leaves
+        // keys held only latches what the recording keeps.
         parts.dispatch(key(0x20, true));
+        parts.dispatch(key(0x20, false));
+        assert!(parts.log.take().is_empty());
+
+        // The last key that comes up ends the session by itself with a final report.
+        parts.dispatch(key(0x11, false));
+        assert_eq!(parts.log.take(), ["recorded [29, 57] (done)"]);
+
+        // The session is over: Ctrl goes down unheard, and Space with it is the hotkey
+        // again.
+        parts.dispatch(key(0x11, true));
+        parts.dispatch(key(0x20, true));
+        assert_eq!(parts.log.take(), ["action StopSounds"]);
         parts.dispatch(key(0x20, false));
         parts.dispatch(key(0x11, false));
         assert!(parts.log.take().is_empty());
-
-        // Ctrl pressed again is a combination of its own.
-        parts.dispatch(key(0x11, true));
-        assert_eq!(parts.log.take(), ["recorded [29]"]);
     }
 
     #[test]
     fn the_hotkeys_fire_again_once_the_recording_ends() {
-        // Ctrl+Space is the hotkey of stopSounds.
+        // Ctrl+Space is the hotkey of stopSounds. While a session records, the keys are
+        // its own; once the session is over, the same keys run the hotkey again.
         let mut settings = SettingsData::default();
         settings
             .quick_action_keys
             .insert(ActionName::StopSounds, vec![29, 57]);
         let parts = Parts::start(&settings);
 
+        // The session is over by itself once every key of the recording has come back up.
+        parts.recorder.start();
+        parts.dispatch(key(0x11, true));
+        parts.dispatch(key(0x20, true));
+        parts.dispatch(key(0x20, false));
+        parts.dispatch(key(0x11, false));
+        assert_eq!(
+            parts.log.take(),
+            [
+                "recorded [29]",
+                "recorded [29, 57]",
+                "recorded [29, 57] (done)"
+            ]
+        );
+        parts.dispatch(key(0x11, true));
+        parts.dispatch(key(0x20, true));
+        assert_eq!(parts.log.take(), ["action StopSounds"]);
+        parts.dispatch(key(0x20, false));
+        parts.dispatch(key(0x11, false));
+        assert!(parts.log.take().is_empty());
+
+        // A session whose keys are still down survives an id that is not its own, and
+        // ends with its keys all the same.
+        parts.recorder.start();
+        parts.dispatch(key(0x11, true));
+        parts.dispatch(key(0x20, true));
+        assert_eq!(parts.log.take(), ["recorded [29]", "recorded [29, 57]"]);
+        parts.recorder.stop("no such session");
+        parts.dispatch(key(0x20, false));
+        parts.dispatch(key(0x11, false));
+        assert_eq!(parts.log.take(), ["recorded [29, 57] (done)"]);
+
+        // Ended by its own id with the keys still down, what comes up is no hotkey's to
+        // run — the press was the recording's — and the next press is.
         let session = parts.recorder.start();
         parts.dispatch(key(0x11, true));
         parts.dispatch(key(0x20, true));
         assert_eq!(parts.log.take(), ["recorded [29]", "recorded [29, 57]"]);
-        parts.dispatch(key(0x20, false));
-        parts.dispatch(key(0x11, false));
-        assert!(parts.log.take().is_empty());
-
-        // The session ends by an id that is not its own: still recorded.
-        parts.recorder.stop("no such session");
-        parts.dispatch(key(0x11, true));
-        parts.dispatch(key(0x20, true));
-        assert_eq!(parts.log.take(), ["recorded [29]", "recorded [29, 57]"]);
-        parts.dispatch(key(0x20, false));
-        parts.dispatch(key(0x11, false));
-        assert!(parts.log.take().is_empty());
-
-        // The session ended by its id: the combination is a hotkey again.
         parts.recorder.stop(&session);
+        assert_eq!(parts.log.take(), [format!("recording {session} given up")]);
+        parts.dispatch(key(0x20, false));
+        parts.dispatch(key(0x11, false));
+        assert!(parts.log.take().is_empty());
         parts.dispatch(key(0x11, true));
         parts.dispatch(key(0x20, true));
         assert_eq!(parts.log.take(), ["action StopSounds"]);
@@ -296,36 +377,123 @@ mod tests {
         parts.dispatch(key(0x11, false));
         assert!(parts.log.take().is_empty());
 
-        // The session ended without its id: the combination is a hotkey again.
-        parts.recorder.start();
+        // The same for a session that ends without its id.
+        let session = parts.recorder.start();
         parts.dispatch(key(0x11, true));
         parts.dispatch(key(0x20, true));
         assert_eq!(parts.log.take(), ["recorded [29]", "recorded [29, 57]"]);
+        parts.recorder.stop_all();
+        assert_eq!(parts.log.take(), [format!("recording {session} given up")]);
         parts.dispatch(key(0x20, false));
         parts.dispatch(key(0x11, false));
-        parts.recorder.stop_all();
+        assert!(parts.log.take().is_empty());
         parts.dispatch(key(0x11, true));
         parts.dispatch(key(0x20, true));
+        assert_eq!(parts.log.take(), ["action StopSounds"]);
+        parts.dispatch(key(0x20, false));
+        parts.dispatch(key(0x11, false));
+        assert!(parts.log.take().is_empty());
+    }
+
+    #[test]
+    fn both_release_settings_record_the_same_keys_the_same_way() {
+        // `processKeysOnRelease` decides when the hotkeys fire, not what a recording
+        // session hears: it is fed on the way down and on the way up all the same, and the
+        // session ends with the keys in either setting.
+        for process_keys_on_release in [false, true] {
+            let settings = SettingsData {
+                process_keys_on_release,
+                ..SettingsData::default()
+            };
+            let parts = Parts::start(&settings);
+            parts.recorder.start();
+
+            parts.dispatch(key(0x11, true)); // Ctrl goes down
+            parts.dispatch(key(0x20, true)); // Space goes down
+            assert_eq!(
+                parts.log.take(),
+                ["recorded [29]", "recorded [29, 57]"],
+                "processKeysOnRelease = {process_keys_on_release}"
+            );
+
+            // Space comes up first, and Ctrl ends the recording.
+            parts.dispatch(key(0x20, false));
+            parts.dispatch(key(0x11, false));
+            assert_eq!(
+                parts.log.take(),
+                ["recorded [29, 57] (done)"],
+                "processKeysOnRelease = {process_keys_on_release}"
+            );
+
+            // The session is over by itself: the keys that follow are recorded no more.
+            parts.dispatch(key(0x11, true));
+            parts.dispatch(key(0x20, true));
+            parts.dispatch(key(0x20, false));
+            parts.dispatch(key(0x11, false));
+            assert!(
+                parts.log.take().is_empty(),
+                "processKeysOnRelease = {process_keys_on_release}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_press_and_its_release_end_the_session_by_themselves() {
+        // A recorder left open behind a window that is gone: no stop is coming, and the
+        // session ends with the keys.
+        let mut settings = SettingsData::default();
+        settings
+            .quick_action_keys
+            .insert(ActionName::StopSounds, vec![57]);
+        let parts = Parts::start(&settings);
+        parts.recorder.start();
+
+        parts.dispatch(key(0x20, true));
+        assert_eq!(parts.log.take(), ["recorded [57]"]);
+
+        parts.dispatch(key(0x20, false));
+        assert_eq!(parts.log.take(), ["recorded [57] (done)"]);
+
+        // The session is over by itself: what is pressed next is no one's but the
+        // hotkeys'.
+        parts.dispatch(key(0x20, true));
+        parts.dispatch(key(0x20, false));
         assert_eq!(parts.log.take(), ["action StopSounds"]);
     }
 
     #[test]
-    fn on_release_the_sessions_wait_for_the_key_that_comes_up() {
-        // `processKeysOnRelease`: nothing is reported until the first key comes up, and then
-        // the combination is the one that was held right before.
-        let settings = SettingsData {
-            process_keys_on_release: true,
-            ..SettingsData::default()
-        };
-        let parts = Parts::start(&settings);
+    fn the_auto_repeat_of_a_held_key_reports_nothing_new() {
+        let parts = Parts::start(&SettingsData::default());
         parts.recorder.start();
 
-        parts.dispatch(key(0x11, true));
+        // Held down, the key keeps sending keydowns: the first press was the report, and
+        // none of the repeats ends the session early.
         parts.dispatch(key(0x20, true));
+        parts.dispatch(key(0x20, true));
+        parts.dispatch(key(0x20, true));
+        assert_eq!(parts.log.take(), ["recorded [57]"]);
+
+        parts.dispatch(key(0x20, false));
+        assert_eq!(parts.log.take(), ["recorded [57] (done)"]);
+    }
+
+    #[test]
+    fn a_key_held_before_the_recording_started_ends_no_session() {
+        let parts = Parts::start(&SettingsData::default());
+
+        // Ctrl is down before the session starts.
+        parts.dispatch(key(0x11, true));
+        parts.recorder.start();
+
+        // It comes up without the session ever having seen a press: no empty combination
+        // is reported, and the session stays open for the press that follows.
+        parts.dispatch(key(0x11, false));
         assert!(parts.log.take().is_empty());
 
-        parts.dispatch(key(0x11, false));
-        assert_eq!(parts.log.take(), ["recorded [29, 57]"]);
+        parts.dispatch(key(0x20, true));
+        assert_eq!(parts.log.take(), ["recorded [57]"]);
+        parts.dispatch(key(0x20, false));
+        assert_eq!(parts.log.take(), ["recorded [57] (done)"]);
     }
 
     #[test]
@@ -339,11 +507,13 @@ mod tests {
             .insert(ActionName::StopSounds, vec![57]);
         let parts = Parts::start(&settings);
 
-        // The key goes down under the recorder, and the session ends before it comes up: the
-        // release is the end of what was recorded, not a hotkey.
+        // The key goes down under the recorder — and is recorded — and the session ends
+        // before it comes up: the release is the end of what was recorded, not a hotkey.
         let session = parts.recorder.start();
         parts.dispatch(key(0x20, true));
+        assert_eq!(parts.log.take(), ["recorded [57]"]);
         parts.recorder.stop(&session);
+        assert_eq!(parts.log.take(), [format!("recording {session} given up")]);
         parts.dispatch(key(0x20, false));
         assert!(parts.log.take().is_empty());
 
@@ -370,6 +540,7 @@ mod tests {
             ))),
             recorder: Arc::new(KeyRecorder::new(log.clone())),
             handler: Arc::new(HotkeyHandler::new(log.clone(), &settings, &[])),
+            text_input_active: Arc::new(AtomicBool::new(false)),
             log,
         };
 
@@ -379,6 +550,7 @@ mod tests {
         parts.dispatch(key(0x70, true));
         assert_eq!(parts.log.take(), ["recorded [59]"]);
         parts.recorder.stop(&session);
+        assert_eq!(parts.log.take(), [format!("recording {session} given up")]);
 
         // F1 comes up unseen: no key-up reaches the hook, so the tracker only learns of it
         // when Space goes down. The press of Space is no one's but its own: a hotkey at once.
@@ -403,9 +575,318 @@ mod tests {
             .insert(ActionName::StopSounds, vec![57]);
         let parts = Parts::start(&settings);
 
-        parts.recorder.start();
+        let session = parts.recorder.start();
         parts.dispatch(key(0x20, true));
+        assert_eq!(parts.log.take(), ["recorded [57]"]);
         parts.recorder.stop_all();
+        assert_eq!(parts.log.take(), [format!("recording {session} given up")]);
+        parts.dispatch(key(0x20, false));
+        assert!(parts.log.take().is_empty());
+    }
+
+    #[test]
+    fn escape_gives_the_recording_up_whatever_the_release_order() {
+        // Shift is held, Escape goes down under it, and the keys come up in either order. The
+        // session is given up as Escape goes down — keeping nothing, and reporting it once —
+        // the keys that come up after are no hotkey's, and the next press is a hotkey again.
+        for process_keys_on_release in [false, true] {
+            let mut settings = SettingsData {
+                process_keys_on_release,
+                ..SettingsData::default()
+            };
+            // Escape on its own is the hotkey of stopSounds: a profile may well bind it.
+            settings
+                .quick_action_keys
+                .insert(ActionName::StopSounds, vec![1]);
+            let parts = Parts::start(&settings);
+
+            for shift_up_first in [true, false] {
+                let how = format!(
+                    "processKeysOnRelease = {process_keys_on_release}, Shift up first = {shift_up_first}"
+                );
+                let session = parts.recorder.start();
+                parts.dispatch(key(0x10, true)); // Shift goes down
+                assert_eq!(parts.log.take(), ["recorded [42]"], "{how}");
+                parts.dispatch(key(0x1B, true)); // Escape goes down: the session is given up
+                assert_eq!(
+                    parts.log.take(),
+                    [format!("recording {session} given up")],
+                    "{how}"
+                );
+                assert!(!parts.recorder.is_active(), "{how}");
+
+                // The keys come up, Shift first or Escape first: neither is a hotkey.
+                let ups = if shift_up_first {
+                    [0x10, 0x1B]
+                } else {
+                    [0x1B, 0x10]
+                };
+                for vk in ups {
+                    parts.dispatch(key(vk, false));
+                }
+                assert!(parts.log.take().is_empty(), "{how}");
+
+                // The next press is a hotkey again.
+                parts.dispatch(key(0x1B, true));
+                parts.dispatch(key(0x1B, false));
+                assert_eq!(parts.log.take(), ["action StopSounds"], "{how}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_key_that_goes_down_after_the_escape_is_no_hotkey_either() {
+        // Escape gives the session up, and Shift goes down before Escape comes up: the press
+        // began under the session, so nothing of it is a hotkey, and nothing of it stays.
+        let mut settings = SettingsData::default();
+        settings
+            .quick_action_keys
+            .insert(ActionName::StopSounds, vec![42]);
+        let parts = Parts::start(&settings);
+
+        let session = parts.recorder.start();
+        parts.dispatch(key(0x1B, true)); // Escape goes down: the session is given up
+        assert_eq!(parts.log.take(), [format!("recording {session} given up")]);
+        parts.dispatch(key(0x10, true)); // Shift goes down, Escape still held
+        parts.dispatch(key(0x1B, false));
+        parts.dispatch(key(0x10, false));
+        assert!(parts.log.take().is_empty(), "the press was the recording's");
+
+        parts.dispatch(key(0x10, true));
+        parts.dispatch(key(0x10, false));
+        assert_eq!(parts.log.take(), ["action StopSounds"]);
+    }
+
+    #[test]
+    fn an_escape_held_before_the_session_gives_up_nothing() {
+        // Escape is down when the session starts, as when the recorder is clicked with the key
+        // held: its repeats cancel nothing, its release ends nothing, and the session is
+        // there for the press that follows.
+        let parts = Parts::start(&SettingsData::default());
+        parts.dispatch(key(0x1B, true));
+        parts.recorder.start();
+
+        parts.dispatch(key(0x1B, true));
+        assert!(
+            parts.log.take().is_empty(),
+            "the repeat of a held Escape is no press"
+        );
+        parts.dispatch(key(0x1B, false));
+        assert!(
+            parts.log.take().is_empty(),
+            "the release of a key held before the session"
+        );
+        assert!(parts.recorder.is_active());
+
+        parts.dispatch(key(0x20, true));
+        assert_eq!(parts.log.take(), ["recorded [57]"]);
+        parts.dispatch(key(0x20, false));
+        assert_eq!(parts.log.take(), ["recorded [57] (done)"]);
+    }
+
+    #[test]
+    fn an_escape_outside_a_recording_is_a_key_like_any_other() {
+        // A profile that bound Escape keeps it: with no session running, the key sets its
+        // hotkey off; while a text field has the keys, it is the field's, as any key.
+        let mut settings = SettingsData::default();
+        settings
+            .quick_action_keys
+            .insert(ActionName::StopSounds, vec![1]);
+        let parts = Parts::start(&settings);
+
+        parts.dispatch(key(0x1B, true));
+        parts.dispatch(key(0x1B, false));
+        assert_eq!(parts.log.take(), ["action StopSounds"]);
+
+        parts.set_text_input_active(true);
+        parts.dispatch(key(0x1B, true));
+        parts.dispatch(key(0x1B, false));
+        assert!(parts.log.take().is_empty());
+    }
+
+    #[test]
+    fn a_numpad_key_that_comes_up_under_its_other_self_ends_the_recording() {
+        // Numpad 1 is held under a session, Num Lock is switched under it, and the key comes
+        // up as End: the session ends with what went down, and the hotkeys are back.
+        for process_keys_on_release in [false, true] {
+            let mut settings = SettingsData {
+                process_keys_on_release,
+                ..SettingsData::default()
+            };
+            settings
+                .quick_action_keys
+                .insert(ActionName::StopSounds, vec![79]);
+            let parts = Parts::start(&settings);
+            let how = format!("processKeysOnRelease = {process_keys_on_release}");
+
+            parts.recorder.start();
+            parts.dispatch(key(0x61, true)); // Numpad 1 goes down, Num Lock on
+            assert_eq!(parts.log.take(), ["recorded [79]"], "{how}");
+            parts.dispatch(key(0x90, true)); // Num Lock goes down
+            parts.dispatch(key(0x90, false)); // and comes up
+            assert_eq!(parts.log.take(), ["recorded [79, 69]"], "{how}");
+            // The key comes up as End, which is Numpad 1 with Num Lock off.
+            parts.dispatch(key(0x23, false));
+            assert_eq!(parts.log.take(), ["recorded [79, 69] (done)"], "{how}");
+            assert!(
+                !parts.recorder.is_active(),
+                "the keys are no session's anymore: {how}"
+            );
+
+            // Numpad 1 is the hotkey again.
+            parts.dispatch(key(0x61, true));
+            parts.dispatch(key(0x61, false));
+            assert_eq!(parts.log.take(), ["action StopSounds"], "{how}");
+        }
+    }
+
+    #[test]
+    fn a_numpad_key_that_went_down_as_end_comes_up_as_numpad_1_all_the_same() {
+        // The other way round: with Num Lock off the key goes down as End; Num Lock is
+        // switched on under it, and it comes up as Numpad 1. The session ends with what went
+        // down.
+        let mut settings = SettingsData::default();
+        settings
+            .quick_action_keys
+            .insert(ActionName::StopSounds, vec![61007]);
+        let parts = Parts::start(&settings);
+
+        parts.recorder.start();
+        parts.dispatch(key(0x23, true)); // End goes down: Numpad 1 with Num Lock off
+        assert_eq!(parts.log.take(), ["recorded [61007]"]);
+        parts.dispatch(key(0x90, true)); // Num Lock goes down
+        assert_eq!(parts.log.take(), ["recorded [61007, 69]"]);
+        parts.dispatch(key(0x90, false)); // and comes up
+        parts.dispatch(key(0x61, false)); // ...and the key comes up as Numpad 1
+        assert_eq!(parts.log.take(), ["recorded [61007, 69] (done)"]);
+
+        // End is the hotkey it is bound as.
+        parts.dispatch(key(0x23, true));
+        parts.dispatch(key(0x23, false));
+        assert_eq!(parts.log.take(), ["action StopSounds"]);
+    }
+
+    #[test]
+    fn a_session_that_starts_over_a_running_one_gives_it_up_once() {
+        let parts = Parts::start(&SettingsData::default());
+        let first = parts.recorder.start();
+        parts.dispatch(key(0x11, true));
+        assert_eq!(parts.log.take(), ["recorded [29]"]);
+
+        // The next session replaces the first, which reports itself as given up exactly once:
+        // its id ending nothing anymore, its key coming up saying nothing more.
+        parts.recorder.start();
+        assert_eq!(parts.log.take(), [format!("recording {first} given up")]);
+        parts.recorder.stop(&first);
+        parts.dispatch(key(0x11, false));
+        assert!(parts.log.take().is_empty());
+
+        // The session that runs records the keys that follow.
+        parts.dispatch(key(0x20, true));
+        assert_eq!(parts.log.take(), ["recorded [57]"]);
+        parts.dispatch(key(0x20, false));
+        assert_eq!(parts.log.take(), ["recorded [57] (done)"]);
+    }
+
+    #[test]
+    fn a_window_that_loses_the_focus_gives_the_session_up_once() {
+        // Space is the hotkey of stopSounds.
+        let mut settings = SettingsData::default();
+        settings
+            .quick_action_keys
+            .insert(ActionName::StopSounds, vec![57]);
+        let parts = Parts::start(&settings);
+        let session = parts.recorder.start();
+        parts.dispatch(key(0x20, true));
+        assert_eq!(parts.log.take(), ["recorded [57]"]);
+
+        // The window loses the focus with the key down: the session is given up — once,
+        // however its end is asked for after — and the key that comes up is no hotkey's.
+        parts.recorder.stop_all();
+        parts.recorder.stop_all();
+        parts.recorder.stop(&session);
+        assert_eq!(parts.log.take(), [format!("recording {session} given up")]);
+        parts.dispatch(key(0x20, false));
+        assert!(parts.log.take().is_empty());
+
+        // The next press is the hotkey again.
+        parts.dispatch(key(0x20, true));
+        parts.dispatch(key(0x20, false));
+        assert_eq!(parts.log.take(), ["action StopSounds"]);
+    }
+
+    #[test]
+    fn a_text_field_with_the_focus_takes_the_keys_until_it_is_left() {
+        // Space is the hotkey of stopSounds.
+        let mut settings = SettingsData::default();
+        settings
+            .quick_action_keys
+            .insert(ActionName::StopSounds, vec![57]);
+        let parts = Parts::start(&settings);
+
+        // A text field has the focus: the press sets nothing off, and neither does its release.
+        parts.set_text_input_active(true);
+        parts.dispatch(key(0x20, true));
+        parts.dispatch(key(0x20, false));
+        assert!(parts.log.take().is_empty());
+
+        // A press that started in the field is ignored on release even when the field was left
+        // before the key came up.
+        parts.dispatch(key(0x20, true));
+        parts.set_text_input_active(false);
+        parts.dispatch(key(0x20, false));
+        assert!(parts.log.take().is_empty());
+
+        // And the next press is a hotkey again.
+        parts.dispatch(key(0x20, true));
+        assert_eq!(parts.log.take(), ["action StopSounds"]);
+        parts.dispatch(key(0x20, false));
+        assert!(parts.log.take().is_empty());
+    }
+
+    #[test]
+    fn a_text_field_takes_the_keys_when_they_fire_on_release_too() {
+        let mut settings = SettingsData {
+            process_keys_on_release: true,
+            ..SettingsData::default()
+        };
+        settings
+            .quick_action_keys
+            .insert(ActionName::StopSounds, vec![57]);
+        let parts = Parts::start(&settings);
+
+        // In this mode the release is what completes the combination, and while the field has
+        // the focus it completes nothing.
+        parts.set_text_input_active(true);
+        parts.dispatch(key(0x20, true));
+        parts.dispatch(key(0x20, false));
+        assert!(parts.log.take().is_empty());
+
+        parts.set_text_input_active(false);
+        parts.dispatch(key(0x20, true));
+        parts.dispatch(key(0x20, false));
+        assert_eq!(parts.log.take(), ["action StopSounds"]);
+    }
+
+    #[test]
+    fn text_input_leaves_the_keybinds_toggle_alone() {
+        // Space is the hotkey of stopSounds, and the hotkeys are off by hand.
+        let mut settings = SettingsData::default();
+        settings
+            .quick_action_keys
+            .insert(ActionName::StopSounds, vec![57]);
+        settings
+            .quick_action_states
+            .insert(ActionName::ToggleKeybinds, false);
+        let parts = Parts::start(&settings);
+
+        // Typing or not, what was turned off by hand stays off, and the flag going down brings
+        // nothing back.
+        parts.set_text_input_active(true);
+        parts.dispatch(key(0x20, true));
+        parts.dispatch(key(0x20, false));
+        parts.set_text_input_active(false);
+        parts.dispatch(key(0x20, true));
         parts.dispatch(key(0x20, false));
         assert!(parts.log.take().is_empty());
     }
@@ -427,11 +908,22 @@ mod tests {
         wire(&input);
         is_send_sync::<Win32Input>();
 
-        // Recording sessions live on the input engine itself, hook or no hook.
+        // Recording sessions live on the input engine itself, hook or no hook: here the hook
+        // is the one that reports their keys, and a session reports when it is given up.
         let session = input.start_recording().expect("a session starts");
-        input.stop_recording(&session);
+        assert!(session.hook_available);
+        input.stop_recording(&session.session_id);
+        assert_eq!(
+            log.take(),
+            [format!("recording {} given up", session.session_id)],
+            "the session reports that it was given up"
+        );
         input.release_ptt("no such hold");
         input.set_process_keys_on_release(true);
+        input.set_text_input_active(true);
+        assert!(input.text_input_active.load(Ordering::Acquire));
+        input.set_text_input_active(false);
+        assert!(!input.text_input_active.load(Ordering::Acquire));
         assert!(log.take().is_empty());
 
         // Stopping is the end of the hook, and stopping again is nothing.

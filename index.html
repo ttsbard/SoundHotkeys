@@ -12,20 +12,16 @@
 </head>
 
 <body class="focused">
-	<!-- The name of the application is not translated. -->
-	<ms-titlebar id="tb" main="SoundHotkeys"></ms-titlebar>
+	<!-- The name of the application is not translated. The icon of the application says
+		«About», as the button at the foot of the sidebar does. -->
+	<ms-titlebar id="tb" main="SoundHotkeys">
+		<button type="button" id="logo"></button>
+	</ms-titlebar>
 
 	<!-- Main window body -->
 	<div id="content">
 		<div id="panel-left">
 			<div id="soundboardlistactions">
-				<div id="logo-container">
-					<button id="logo">
-						<span id="logo-indicator"></span>
-					</button>
-					<ms-iconbutton id="update-button" icon="download" tooltip-text="app.update"
-						tooltip-side="right"></ms-iconbutton>
-				</div>
 				<ms-filedroparea id="droparea-addSoundboard">
 					<ms-iconbutton id="button-addSoundboard" icon="playlist_add" tooltip-text="soundboard.add"
 						tooltip-side="left" style="float: right;"></ms-iconbutton>
@@ -36,6 +32,10 @@
 				<button type="button" id="button-openSettings" class="sidebar-footer-button">
 					<i>settings</i>
 					<span data-i18n="settings.open"></span>
+				</button>
+				<button type="button" id="button-openAbout" class="sidebar-footer-button">
+					<i>info</i>
+					<span data-i18n="about.open"></span>
 				</button>
 				<button type="button" id="button-quitApp" class="sidebar-footer-button sidebar-quit-button">
 					<i>power_settings_new</i>
@@ -57,8 +57,6 @@
 
 			<div id="right-footer">
 				<div id="actionpanel">
-					<ms-iconbutton id="btndevicesettings" icon="volume_up"
-						tooltip-text="actions.audioDevices"></ms-iconbutton>
 					<ms-iconbutton id="btnquicksettings" icon="tune" tooltip-text="actions.quickSettings"></ms-iconbutton>
 					<div id="actionpanel-separator"></div>
 					<ms-iconbutton id="button-stopAll" icon="stop" tooltip-text="actions.stopAll" class="red"></ms-iconbutton>
@@ -67,21 +65,7 @@
 				<ms-seekbar id="seekbar"></ms-seekbar>
 			</div>
 
-			<div class="actionpanel-container closed" id="devicesettings" style="right: 160px; width: 300px;">
-				<div>
-					<span class="label" data-i18n="devices.main"></span>
-					<ms-dropdown id="dropdown-mainDevice"></ms-dropdown>
-					<ms-slider id="slider-mainDeviceVolume"></ms-slider>
-				</div>
-				<div class="devicesettings-separator"></div>
-				<div>
-					<span class="label" data-i18n="devices.secondary"></span>
-					<ms-dropdown id="dropdown-secondaryDevice"></ms-dropdown>
-					<ms-slider id="slider-secondaryDeviceVolume"></ms-slider>
-				</div>
-			</div>
-
-			<div class="actionpanel-container closed" id="quicksettings" style="right: 117px;">
+			<div class="actionpanel-container closed" id="quicksettings" style="right: 77px;">
 				<div>
 					<span class="label" data-i18n="quickSettings.title"></span>
 					<ms-toggler id="toggler-enableKeybinds" text="quickActions.keybinds"></ms-toggler>

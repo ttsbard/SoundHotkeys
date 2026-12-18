@@ -27,6 +27,7 @@ export interface TauriWindowLike {
 	minimize(): Promise<void>;
 	toggleMaximize(): Promise<void>;
 	close(): Promise<void>;
+	startDragging(): Promise<void>;
 	isMaximized(): Promise<boolean>;
 	onResized(handler: () => void): Promise<() => void>;
 	onFocusChanged(handler: (event: { payload: boolean }) => void): Promise<() => void>;
@@ -78,6 +79,7 @@ export class TauriTransport implements Transport {
 			minimize: () => { void api.getWindow().minimize(); },
 			toggleMaximizedState: () => { void api.getWindow().toggleMaximize(); },
 			close: () => { void api.getWindow().close(); },
+			startWindowDrag: () => { void api.getWindow().startDragging(); },
 			zoomIncrement: value => { void this.changeZoom(current => limitZoom(current + value)); },
 			zoomSet: value => { void this.changeZoom(() => limitZoom(value)); },
 			zoomGet: () => Promise.resolve(this.zoomFactor),

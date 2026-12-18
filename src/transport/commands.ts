@@ -8,7 +8,7 @@
  * back as JSON, so a `Map` on the wire is an object and a path is a string.
  */
 
-import type { IAddSoundsResult, INameNode, IPlayableArgs, UpdaterState } from "../shared/interfaces";
+import type { IAddSoundsResult, INameNode, IPlayableArgs, KeyRecordingSession, UpdaterState } from "../shared/interfaces";
 import type { Actions } from "../shared/ipcActions";
 import type { Events } from "../shared/ipcEvents";
 import type {
@@ -20,7 +20,7 @@ export type Invoke = (command: string, args?: Record<string, unknown>) => Promis
 
 /** The actions that are the window's own business: Tauri's window and webview APIs answer
  * them, the backend is not asked. Everything else is a command. */
-export type WindowActionName = "minimize" | "toggleMaximizedState" | "close"
+export type WindowActionName = "minimize" | "toggleMaximizedState" | "close" | "startWindowDrag"
 	| "zoomIncrement" | "zoomSet" | "zoomGet" | "zoomReset";
 
 export type CommandActions = Omit<Actions, WindowActionName>;
@@ -74,8 +74,10 @@ export const commandNames = {
 	getNameFromPath: "get_name_from_path",
 	getDefaultMovePath: "get_default_move_path",
 	parsePath: "parse_path",
+	revealInExplorer: "reveal_in_explorer",
 	startKeyRecordingSession: "start_key_recording_session",
 	stopKeyRecordingSession: "stop_key_recording_session",
+	setTextInputActive: "set_text_input_active",
 	getNewsHtml: "get_news_html",
 	getVersion: "get_version",
 	play: "play",
@@ -168,9 +170,11 @@ export function createCommandActions(invoke: Invoke): CommandActions {
 		getNameFromPath: path => call<string>(names.getNameFromPath, { path }),
 		getDefaultMovePath: () => call<string>(names.getDefaultMovePath),
 		parsePath: path => call<string | null>(names.parsePath, { path }),
+		revealInExplorer: path => call<void>(names.revealInExplorer, { path }),
 
-		startKeyRecordingSession: () => call<string>(names.startKeyRecordingSession),
+		startKeyRecordingSession: () => call<KeyRecordingSession>(names.startKeyRecordingSession),
 		stopKeyRecordingSession: sessionId => fire(names.stopKeyRecordingSession, { sessionId }),
+		setTextInputActive: active => fire(names.setTextInputActive, { active }),
 
 		getNewsHtml: () => call<string>(names.getNewsHtml),
 		getVersion: () => call<string>(names.getVersion),

@@ -8,7 +8,6 @@
  */
 
 import {
-	Dropdown,
 	FileDropArea,
 	GroupDragGhost,
 	KeyRecorder,
@@ -17,7 +16,6 @@ import {
 	PlayableList,
 	SearchBox,
 	SettingsForm,
-	Slider,
 	SoundboardList,
 	Toggler,
 	Tooltip,
@@ -30,7 +28,8 @@ import MSR from "./msr";
 import { playUiSound } from "./uiSounds";
 import Actions from "./util/actions";
 import { fireCommand } from "./util/fireCommand";
-import { loadDeviceDropdowns, selectDevices } from "./util/devices";
+import { initTextInputFocusTracking } from "./util/textInputFocus";
+import { applyTheme } from "./util/theme";
 import UiLayoutPrefs from "./util/uiLayoutPrefs";
 import Utils, { keyCap } from "./util/utils";
 import type { DragEventArgs } from "./draggableManager";
@@ -60,7 +59,6 @@ let messageHost!: MessageHost;
 //#region Left
 let msbutton!: HTMLButtonElement;
 let soundboardList!: SoundboardList;
-let updateButton!: HTMLElement;
 let addSoundboardButton!: HTMLElement;
 let addSoundboardDropArea!: FileDropArea;
 //#endregion
@@ -72,18 +70,9 @@ let playableList!: PlayableList;
 let openFolderButton!: HTMLElement;
 
 //#region Action Panel
-let deviceSettings!: HTMLDivElement;
 let quickSettings!: HTMLDivElement;
-let deviceSettingsButton!: HTMLElement;
 let quickSettingsButton!: HTMLElement;
 let stopAllButton!: HTMLElement;
-
-//#region Devices
-let mainDeviceDropdown!: Dropdown;
-let secondaryDeviceDropdown!: Dropdown;
-let mainDeviceVolumeSlider!: Slider;
-let secondaryDeviceVolumeSlider!: Slider;
-//#endregion
 
 //#region QuickSettings
 let enableKeybindsToggler!: Toggler;
@@ -125,9 +114,9 @@ export async function start(transport: Transport): Promise<void> {
 	getElementReferences();
 	addElementListeners();
 	initSidebarResizer();
-	initVolumeSliders();
 
 	MessageQueue.setHost(messageHost);
+	initTextInputFocusTracking();
 
 	// The current soundboard may change while the window loads (a hotkey, the tray): the list
 	// of sounds follows it by its own handler. What was last heard is kept, to know at the end
@@ -142,6 +131,9 @@ export async function start(transport: Transport): Promise<void> {
 	const content = await transport.getInitialContent();
 	latestSettings = content.settings;
 	latestDevices = content.audioDevices;
+	// The colors go over before anything else is shown: the profile of the window, which is
+	// created anew when it comes back from the tray, decides them.
+	applyTheme(content.settings.theme);
 	await hydrateLocalization(() => readLocalization(transport), { fallbackLocale: content.settings.locale });
 	// A window that starts in English, the language of the bundled catalogs, is not told that
 	// anything changed: the markup is translated once here, all the same.
@@ -152,7 +144,6 @@ export async function start(transport: Transport): Promise<void> {
 	// The copies that go on playing from before this window existed, for the seekbar.
 	MSR.instance.playback.restore(content.playingInstances);
 
-	loadDevicesPanel(content.audioDevices, content.settings);
 	loadQuickSettings(content.settings);
 
 	window.events.keybindsStateChanged.addHandler(state => {
@@ -163,7 +154,11 @@ export async function start(transport: Transport): Promise<void> {
 	window.events.loopSoundsChanged.addHandler(state => loopSoundsToggler.isOn = state);
 	window.events.soundsAddFailed.addHandler(showSoundsAddFailed);
 	window.events.settingsChanged.addHandler(handleSettingsChanged);
-	window.events.windowFocusChanged.addHandler(focused => document.body.classList.toggle("focused", focused));
+	window.events.windowFocusChanged.addHandler(focused => {
+		document.body.classList.toggle("focused", focused);
+		// The backend stops a recording while the window is away: the recorder shows it.
+		if (!focused) KeyRecorder.stopActive();
+	});
 
 	MSR.instance.draggableManager.onDragUpdate.addHandler(handleDragMove);
 	MSR.instance.draggableManager.onDragEnd.addHandler(handleDragEnd);
@@ -259,35 +254,15 @@ async function initLogoTooltip(): Promise<void> {
 	const version = await window.actions.getVersion();
 	const tooltip = new Tooltip();
 	tooltip.side = "right";
-	// The name of the application is not translated.
 	bindLanguage(() => {
-		tooltip.tooltipText = t("app.version", { version });
+		tooltip.tooltipText = t("about.logoTooltip", { version });
 		msbutton.setAttribute("aria-label", tooltip.tooltipText);
 	});
 	tooltip.attach(msbutton);
 }
 
-function initVolumeSliders(): void {
-	for (const slider of [mainDeviceVolumeSlider, secondaryDeviceVolumeSlider]) {
-		slider.max = 1;
-		slider.step = 0.01;
-		slider.labelTextGenerator = Utils.volumeLabelGenerator;
-	}
-}
-
 function updatePlayableListButtons(isLinked: boolean): void {
 	openFolderButton.style.display = isLinked && canOpenFolder ? "" : "none";
-}
-
-function loadDevicesPanel(devices: readonly AudioDeviceInfo[], settings: ISettingsData): void {
-	loadDeviceDropdowns(mainDeviceDropdown, secondaryDeviceDropdown, devices);
-	selectDevices(mainDeviceDropdown, secondaryDeviceDropdown, settings);
-	setVolumes(settings);
-}
-
-function setVolumes(settings: ISettingsData): void {
-	mainDeviceVolumeSlider.value = settings.mainDeviceVolume;
-	secondaryDeviceVolumeSlider.value = settings.secondaryDeviceVolume;
 }
 
 function loadQuickSettings(settings: ISettingsData): void {
@@ -301,7 +276,6 @@ function getElementReferences(): void {
 
 	msbutton = document.getElementById("logo") as HTMLButtonElement;
 	soundboardList = document.getElementById("soundboardlist") as unknown as SoundboardList;
-	updateButton = document.getElementById("update-button") as HTMLElement;
 	addSoundboardButton = document.getElementById("button-addSoundboard") as HTMLElement;
 	addSoundboardDropArea = document.getElementById("droparea-addSoundboard") as unknown as FileDropArea;
 
@@ -310,22 +284,20 @@ function getElementReferences(): void {
 	playableList = document.getElementById("soundlist") as unknown as PlayableList;
 	openFolderButton = document.getElementById("open-folder-button") as HTMLElement;
 
-	deviceSettings = document.getElementById("devicesettings") as HTMLDivElement;
 	quickSettings = document.getElementById("quicksettings") as HTMLDivElement;
-	deviceSettingsButton = document.getElementById("btndevicesettings") as HTMLElement;
 	quickSettingsButton = document.getElementById("btnquicksettings") as HTMLElement;
 	stopAllButton = document.getElementById("button-stopAll") as HTMLElement;
-
-	mainDeviceDropdown = deviceSettings.querySelector("#dropdown-mainDevice") as unknown as Dropdown;
-	secondaryDeviceDropdown = deviceSettings.querySelector("#dropdown-secondaryDevice") as unknown as Dropdown;
-	mainDeviceVolumeSlider = deviceSettings.querySelector("#slider-mainDeviceVolume") as unknown as Slider;
-	secondaryDeviceVolumeSlider = deviceSettings.querySelector("#slider-secondaryDeviceVolume") as unknown as Slider;
 
 	enableKeybindsToggler = quickSettings.querySelector("#toggler-enableKeybinds") as unknown as Toggler;
 	overlapSoundsToggler = quickSettings.querySelector("#toggler-overlapSounds") as unknown as Toggler;
 	loopSoundsToggler = quickSettings.querySelector("#toggler-loopSounds") as unknown as Toggler;
 
 	settingsForm = document.getElementById("settings") as unknown as SettingsForm;
+}
+
+/** Both entries of «About»: the logo in the titlebar and the button at the foot of the sidebar. */
+function openAboutModal(): void {
+	void new MSModal().open();
 }
 
 function addElementListeners(): void {
@@ -345,9 +317,7 @@ function addElementListeners(): void {
 		else if (ev.ctrlKey && ev.key == "0") window.actions.zoomReset();
 	});
 
-	msbutton.addEventListener("click", () => {
-		void new MSModal().open();
-	});
+	msbutton.addEventListener("click", openAboutModal);
 
 	addSoundboardButton.addEventListener("click", () => {
 		void Actions.addSoundboard();
@@ -377,10 +347,6 @@ function addElementListeners(): void {
 			const sbId = await Actions.addSounds(paths, null);
 			if (sbId) window.actions.setCurrentSoundboard(sbId);
 		}
-	});
-
-	updateButton.addEventListener("click", () => {
-		window.actions.installUpdate();
 	});
 
 	openFolderButton.addEventListener("click", async () => {
@@ -420,41 +386,12 @@ function addElementListeners(): void {
 		window.actions.stopAll();
 	});
 
-	deviceSettingsButton.addEventListener("click", () => {
-		deviceSettings.classList.toggle("closed");
-	});
-
 	quickSettingsButton.addEventListener("click", () => {
 		quickSettings.classList.toggle("closed");
 	});
 
 	overlapSoundsToggler.onToggle.addHandler(() => {
 		void window.actions.executeQuickAction("toggleSoundOverlap");
-	});
-
-	mainDeviceVolumeSlider.onValueChange.addHandler(s => {
-		window.actions.setMainDevice(undefined, s.value);
-	});
-
-	mainDeviceVolumeSlider.onInput.addHandler(s => {
-		// Heard right away; saved once the slider is let go.
-		window.actions.setDeviceVolumeLive("main", s.value);
-	});
-
-	secondaryDeviceVolumeSlider.onValueChange.addHandler(s => {
-		window.actions.setSecondaryDevice(undefined, s.value);
-	});
-
-	secondaryDeviceVolumeSlider.onInput.addHandler(s => {
-		window.actions.setDeviceVolumeLive("secondary", s.value);
-	});
-
-	mainDeviceDropdown.onSelectedItem.addHandler(item => {
-		if (typeof item?.value === "string") window.actions.setMainDevice(item.value);
-	});
-
-	secondaryDeviceDropdown.onSelectedItem.addHandler(item => {
-		if (typeof item?.value === "string") window.actions.setSecondaryDevice(item.value);
 	});
 
 	enableKeybindsToggler.onToggle.addHandler(() => {
@@ -471,10 +408,13 @@ function addElementListeners(): void {
 
 	const openSettingsButton = document.getElementById("button-openSettings");
 	openSettingsButton?.addEventListener("click", () => { void openSettings(); });
+	const openAboutButton = document.getElementById("button-openAbout");
+	openAboutButton?.addEventListener("click", openAboutModal);
 	const quitAppButton = document.getElementById("button-quitApp");
 	quitAppButton?.addEventListener("click", () => { window.actions.quitApp(); });
 	bindLanguage(() => {
 		if (openSettingsButton) openSettingsButton.title = t("settings.open");
+		if (openAboutButton) openAboutButton.title = t("about.open");
 		if (quitAppButton) quitAppButton.title = t("app.quit");
 	});
 	settingsForm.onClosed.addHandler(() => panelRight.classList.remove("settings-open"));
@@ -483,13 +423,6 @@ function addElementListeners(): void {
 }
 
 function closeActionPanelContainers(e: MouseEvent): void {
-	if (!e.composedPath().includes(deviceSettings) &&
-		!e.composedPath().includes(deviceSettingsButton) &&
-		!deviceSettings.classList.contains("closed")
-	) {
-		deviceSettings.classList.add("closed");
-	}
-
 	if (!e.composedPath().includes(quickSettings) &&
 		!e.composedPath().includes(quickSettingsButton) &&
 		!quickSettings.classList.contains("closed")
@@ -499,7 +432,6 @@ function closeActionPanelContainers(e: MouseEvent): void {
 }
 
 function closeActionPanels(): void {
-	deviceSettings.classList.add("closed");
 	quickSettings.classList.add("closed");
 }
 
@@ -565,12 +497,14 @@ async function openSettings(): Promise<void> {
 
 function handleSettingsChanged(settings: ISettingsData): void {
 	latestSettings = settings;
+	// The theme follows what was saved, wherever it was saved — unless the settings form is
+	// open on a pick of its own: the preview of that pick holds until it is saved or dropped,
+	// even when the telling itself (a looping hotkey, say) says nothing of the theme.
+	applyTheme(settingsForm.previewedTheme ?? settings.theme);
 	// The language follows what was saved, wherever it was saved (the settings form, the tray).
 	if (settings.locale !== getLocale()) void switchLanguage(settings.locale);
 	// The rest is what the window shows already, unless it changed from elsewhere.
 	loadQuickSettings(settings);
-	selectDevices(mainDeviceDropdown, secondaryDeviceDropdown, settings);
-	setVolumes(settings);
 }
 
 /** Changes the language of the whole interface, without reloading anything: everything shown

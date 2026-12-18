@@ -13,6 +13,7 @@ import { bindLanguage, t, type MessageKey } from "../../i18n";
 import UiLayoutPrefs from "../util/uiLayoutPrefs";
 import GroupModal from "../modals/groupModal";
 import { confirmGroupDeletion } from "../util/groupDeletion";
+import { confirmSoundDeletion } from "../util/soundDeletion";
 import { fireCommand } from "../util/fireCommand";
 import MSR from "../msr";
 import Actions from "../util/actions";
@@ -490,17 +491,21 @@ export default class GroupRow extends HTMLElement {
 			const removeButton = document.createElement("button");
 			removeButton.type = "button";
 			removeButton.classList.add("child-remove");
-			removeButton.setAttribute("aria-label", t("group.removeChild"));
-			removeButton.title = t("group.removeChild");
+			// The × deletes what the row holds, it does not detach it: a sound lives in one
+			// place, and a nested group takes its subtree with it. The labels say so.
+			const removeLabel = t(args.data.isGroup ? "group.removeChild" : "group.removeChildSound");
+			removeButton.setAttribute("aria-label", removeLabel);
+			removeButton.title = removeLabel;
 			const removeIcon = document.createElement("i");
 			removeIcon.innerText = "close";
 			removeButton.append(removeIcon);
 			removeButton.addEventListener("click", e => {
 				e.stopPropagation();
-				// A nested group's × deletes its whole subtree: it goes through the
-				// shared confirmation gate. Single sounds are removed directly.
+				// A nested group's × deletes its whole subtree: it goes through the shared
+				// confirmation gate. A single sound goes through its own gate, which names
+				// the sound and the group it is deleted from.
 				if (args.data.isGroup) void this.removeNestedGroup(args.data);
-				else fireCommand(window.actions.deletePlayable(args.data.uuid));
+				else void this.removeChildSound(args.data);
 			});
 			row.append(removeButton);
 		}
@@ -515,6 +520,13 @@ export default class GroupRow extends HTMLElement {
 	 * cancelling leaves everything unchanged. */
 	private async removeNestedGroup(data: IBaseData): Promise<void> {
 		if (!await confirmGroupDeletion(data)) return;
+		fireCommand(window.actions.deletePlayable(data.uuid));
+	}
+
+	/** Deletes a child sound after the shared confirmation gate, which names the sound and
+	 * the group of this row; cancelling leaves the group unchanged. */
+	private async removeChildSound(data: IBaseData): Promise<void> {
+		if (!await confirmSoundDeletion(data, this.group.name)) return;
 		fireCommand(window.actions.deletePlayable(data.uuid));
 	}
 

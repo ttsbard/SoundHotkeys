@@ -1,4 +1,4 @@
-import { IAddSoundsResult, INameNode, IPlayableArgs, NonOptional, UpdaterState } from "./interfaces";
+import { IAddSoundsResult, INameNode, IPlayableArgs, KeyRecordingSession, NonOptional, UpdaterState } from "./interfaces";
 import { GroupMode, AudioDeviceInfo, IBaseData, IGroupData, ISettingsData, ISoundData, ISoundboardData, IUnfinishedImport, OptionalSettings } from "./models/dataInterfaces";
 import { ActionName } from "./quickActions";
 
@@ -8,6 +8,9 @@ class ConcreteActions {
 	minimize: (() => void) | null = null;
 	toggleMaximizedState: (() => void) | null = null;
 	close: (() => void) | null = null;
+	/** Starts the native move of the window: the titlebar drags by it, and the double click
+	 * of the titlebar never reaches it, for the window is not maximized from there. */
+	startWindowDrag: (() => void) | null = null;
 
 	zoomIncrement: ((value: number) => void) | null = null;
 	zoomSet: ((val: number) => void) | null = null;
@@ -73,9 +76,16 @@ class ConcreteActions {
 	getNameFromPath: ((path: string) => Promise<string>) | null = null;
 	getDefaultMovePath: (() => Promise<string>) | null = null;
 	parsePath: ((path: string) => Promise<string | null>) | null = null;
+	/** Opens a sound file in the file manager of the platform, with the file itself selected. */
+	revealInExplorer: ((path: string) => Promise<void>) | null = null;
 
-	startKeyRecordingSession: (() => Promise<string>) | null = null;
+	/** Starts a key recording session: its id, and whether the keyboard hook reports the keys
+	 * of it (`KeyRecordingSession`). */
+	startKeyRecordingSession: (() => Promise<KeyRecordingSession>) | null = null;
+	/** Ends a key recording session, which the backend reports as given up (`cancelled`). */
 	stopKeyRecordingSession: ((uuid: string) => void) | null = null;
+	/** Says whether a text field of the window has the focus, so the keys the user types set no hotkey off. */
+	setTextInputActive: ((active: boolean) => void) | ((active: boolean) => Promise<void>) | null = null;
 
 	getNewsHtml: (() => Promise<string>) | null = null;
 	getVersion: (() => Promise<string>) | null = null;

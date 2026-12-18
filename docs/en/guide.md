@@ -5,16 +5,20 @@
 ## Play a clip from another window
 
 1. Run the installer from [Releases](https://github.com/ttsbard/SoundHotkeys/releases) or [build from source](build.md). If you used Mega Soundboard, [back up your profile](profile.md) first.
-2. Open **Audio Devices**. Choose headphones as the main device and leave the secondary device at **None** for this test.
+2. Open **Settings → Audio Devices**. Choose headphones as the main device and leave the secondary device at **None** for this test.
 3. Select a board on the left or choose **Add Soundboard**. Use **Add sounds** to select one short MP3, WAV or OGG clip. Leave **Move sound** off and click **Add**.
-4. Left-click the clip to listen. Right-click it to edit, click **Record keybind**, press and release a combination such as Ctrl + Alt + 1, then click **Save**.
-5. Switch to another window and try your shortcut. To clear it later, right-click the hotkey field and save.
+4. Click **▶** on the clip's card to listen, and **■** (or the middle mouse button) to stop. Click the name or the shortcut on the card to open its editor: click **Assign** in the hotkey field and press a combination such as Ctrl + Alt + 1. The field takes the combination in as soon as every key is released. Click **Save**. Right-click the card, or its **⋮** button, for the rest: **Edit**, **Duplicate**, **Move**, **Show in Explorer** and **Delete**. Deleting asks for a confirmation first: the record leaves the application and the audio file on disk stays where it is, and a cancel or an Escape leaves the board untouched. Dragging a card rearranges the board without opening the editor.
+5. Switch to another window and try your shortcut. In the hotkey field, **Change** records another combination and **Clear** removes the binding. A recording is stopped with **Cancel** or the first press of Esc, which keeps the combination the field had.
 
-In **Settings → Hotkeys**, give **Stop all sounds** a separate shortcut. Enable **Minimize to tray** and minimize the window to keep shortcuts available. Click the tray icon to return.
+In **Settings → Hotkeys**, give **Stop all sounds** a separate shortcut. To keep it working in the background, pick **Minimize to the tray** under **When the window is closed** in **Settings → Behavior** and close the window with its cross; the tray icon brings it back. The minimize button follows its own **Keep in the taskbar when minimized** setting: on, the window sits minimized in the taskbar; off, minimizing sends it to the tray. **Quit**, in the app and in the tray, always ends the application.
+
+The **Quick Settings** button next to **Stop All** opens the switches above the list. **Keybinds** turns the shortcuts on and off. **A new sound doesn't stop the previous one** is off by default: every launch stops the sound before it, and turning it on lets sounds play over each other. **Repeat the sound until stopped** keeps a clip going until it is stopped. **Stop All** quiets everything at once. The tray menu has the same switches.
+
+The look of the window is picked in **Settings → Language and theme**: the language of the interface and the theme, dark (the default) or light. The light theme applies as soon as it is picked, and Cancel brings the previous one back. The choice is saved with the profile: after a start and on the way back from the tray, the window opens in the theme that was saved.
 
 ## Play a group with one key
 
-Click **+** under Groups. Drag three clips into the group or add files with its own **+** button. Choose **Edit** from the group menu, record a shortcut for the whole group, pick a mode and save.
+Click **+** under Groups. Drag three clips into the group or add files with its own **+** button. Choose **Edit** from the group menu, assign a shortcut for the whole group, pick a mode and save.
 
 | Mode | What each press does |
 | --- | --- |
@@ -24,11 +28,11 @@ Click **+** under Groups. Drag three clips into the group or add files with its 
 | First | Plays the first entry in the list. |
 | Combine | Starts all clips together. |
 
-For long lines, select **Skip While Playing** to ignore another press during playback. Choose **Reset progress** to start a fresh cycle. Use **Ungroup** to keep the entries on the board. Deleting a group removes its entries from the board and leaves audio files on disk.
+For long lines, select **Skip While Playing** to ignore another press during playback. Choose **Reset progress** to start a fresh cycle. Use **Ungroup** to keep the entries on the board. An entry inside a group is deleted with the × of its row in the Groups list, which asks for a confirmation naming the entry and the group, and a confirmation deletes only the entry that was picked. Deleting a group removes its entries from the board and leaves audio files on disk.
 
 ## Send clips to voice chat
 
-1. Keep headphones as the main device in **Audio Devices**. Choose the playback end of an installed virtual audio cable, such as CABLE Input, as the secondary device.
+1. Keep headphones as the main device in **Settings → Audio Devices**. Choose the playback end of an installed virtual audio cable, such as CABLE Input, as the secondary device.
 2. Select the matching recording end (CABLE Output) as the microphone in your chat app. Play a clip and watch the input meter.
 3. Adjust the two volumes separately. To send your voice as well, mix your microphone with the app output. The cable only carries audio routed into it.
 

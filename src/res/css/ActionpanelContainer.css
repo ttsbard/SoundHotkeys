@@ -20,13 +20,3 @@
 .actionpanel-container>div>*:not(:last-child) {
     margin-bottom: 8px;
 }
-
-.devicesettings-separator {
-    height: 1px;
-    background-color: var(--color-normal);
-    padding: 0px;
-    margin-top: 16px;
-    margin-bottom: 16px;
-    margin-left: -16px;
-    margin-right: -16px;
-}

@@ -31,14 +31,22 @@ impl Core {
 fn check_draft(draft: &Map<String, Value>) -> Result<(), CommandError> {
     for (key, value) in draft {
         let (expected, fits) = match key.as_str() {
-            "minToTray"
-            | "showSoundDragTutorial"
+            "showSoundDragTutorial"
             | "processKeysOnRelease"
-            | "windowIsMaximized" => ("a flag", value.is_boolean()),
+            | "windowIsMaximized"
+            | "minimizeToTaskbar" => ("a flag", value.is_boolean()),
+            "closeAction" => (
+                "one of tray, minimize, exit",
+                matches!(value.as_str(), Some("tray" | "minimize" | "exit")),
+            ),
             "mainDevice" | "secondaryDevice" | "soundsLocation" | "selectedSoundboardUuid" => {
                 ("a text", value.is_string())
             }
             "locale" => ("a language", matches!(value.as_str(), Some("en" | "ru"))),
+            "theme" => (
+                "dark or light",
+                matches!(value.as_str(), Some("dark" | "light")),
+            ),
             "mainDeviceVolume" | "secondaryDeviceVolume" => (
                 "a volume between 0 and 1",
                 value

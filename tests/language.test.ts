@@ -58,23 +58,21 @@ describe("the language of the interface", () => {
 	test("is English for a profile that never chose one, everywhere", () => {
 		expect(document.documentElement.lang).toBe("en");
 		// The markup of the page, the elements built in code, the tooltips: one language.
-		expect(titlebarLabels()).toEqual(["Close", "Maximize or restore", "Minimize"]);
+		expect(titlebarLabels()).toEqual(["About SoundHotkeys v0.1.0", "Close", "Minimize"]);
 		expect(textOf(soundsTitle)).toBe("Sounds (4)");
 		expect(textOf(groupsTitle)).toBe("Groups (3)");
 		expect(textOf(`${settingsButton} span`)).toBe("Settings");
-		expect(all("#devicesettings .label").map(label => label.textContent)).toEqual(["Main device", "Secondary device"]);
 		expect(textOf("#quicksettings .label")).toBe("Quick settings");
-		expect(all("#quicksettings .toggler-label").map(label => label.textContent)).toEqual(["Keybinds", "Overlap sounds", "Loop sounds"]);
+		expect(all("#quicksettings .toggler-label").map(label => label.textContent))
+			.toEqual(["Keybinds", "A new sound doesn't stop the previous one", "Repeat the sound until stopped"]);
 		expect(badges()).toEqual(["[Shuffle]", "[Sequence]", "[Random]"]);
-		expect(hotkeyLabels()).toEqual(["F1", "No Keybind", "No Keybind", "No Keybind"]);
-		expect(tooltipOf("#btndevicesettings")).toBe("Audio Devices");
+		expect(hotkeyLabels()).toEqual(["F1", "Not assigned", "Not assigned", "Not assigned"]);
 		expect(tooltipOf("#btnquicksettings")).toBe("Quick Settings");
 		expect(tooltipOf("#button-stopAll")).toBe("Stop All");
 		expect(tooltipOf("#button-addSoundboard")).toBe("Add Soundboard");
-		expect(tooltipOf("#update-button")).toBe("Restart and update");
 		expect(tooltipOf("#open-folder-button")).toBe("Open Folder");
-		// The name of the application is not translated.
-		expect(tooltipOf("#logo")).toBe("SoundHotkeys v0.1.0");
+		// The logo says «About», and the name of the application is not translated.
+		expect(tooltipOf("#logo")).toBe("About SoundHotkeys v0.1.0");
 		expect(textOf("ms-titlebar span")).toBe("SoundHotkeys");
 		expect(one<HTMLInputElement>("#soundlist-searchbox").placeholder).toBe("Search…");
 	});
@@ -135,37 +133,31 @@ describe("the language of the interface", () => {
 		languageChanged.removeHandler(translations);
 
 		// Russian, everywhere, and only Russian.
-		expect(titlebarLabels()).toEqual(["Закрыть", "Развернуть или восстановить", "Свернуть"]);
+		expect(titlebarLabels()).toEqual(["О программе SoundHotkeys v0.1.0", "Закрыть", "Свернуть"]);
 		expect(textOf(soundsTitle)).toBe("Звуки (4)");
 		expect(textOf(groupsTitle)).toBe("Группы (3)");
 		expect(textOf(`${settingsButton} span`)).toBe("Настройки");
 		expect(one<HTMLElement>(settingsButton).title).toBe("Настройки");
 		expect(badges()).toEqual(["[Без повторов]", "[По порядку]", "[Случайно]"]);
-		expect(hotkeyLabels()).toEqual(["F1", "Нет хоткея", "Нет хоткея", "Нет хоткея"]);
-		expect(all("#devicesettings .label").map(label => label.textContent)).toEqual(["Основное устройство", "Дополнительное устройство"]);
+		expect(hotkeyLabels()).toEqual(["F1", "Не назначено", "Не назначено", "Не назначено"]);
 		expect(textOf("#quicksettings .label")).toBe("Быстрые настройки");
-		expect(all("#quicksettings .toggler-label").map(label => label.textContent)).toEqual(["Хоткеи", "Наложение звуков", "Зациклить звуки"]);
-		expect(tooltipOf("#btndevicesettings")).toBe("Устройства вывода");
+		expect(all("#quicksettings .toggler-label").map(label => label.textContent))
+			.toEqual(["Хоткеи", "Новый звук не прерывает предыдущий", "Повторять звук до остановки"]);
 		expect(tooltipOf("#btnquicksettings")).toBe("Быстрые настройки");
 		expect(tooltipOf("#button-stopAll")).toBe("Остановить всё");
 		expect(tooltipOf("#button-addSoundboard")).toBe("Добавить панель");
-		expect(tooltipOf("#update-button")).toBe("Перезапустить и обновить");
-		expect(tooltipOf("#logo")).toBe("SoundHotkeys v0.1.0");
+		expect(tooltipOf("#logo")).toBe("О программе SoundHotkeys v0.1.0");
 		expect(one<HTMLInputElement>("#soundlist-searchbox").placeholder).toBe("Поиск…");
-		expect(tooltipOf("#slider-mainDeviceVolume")).toBe("100%");
 		// The commands of a group, and of its rows.
 		expect(all(".group-header button", reactions).map(control => control.getAttribute("aria-label")))
 			.toEqual(["Развернуть или свернуть группу", "Запустить группу", "Добавить файлы в группу", "Действия с группой"]);
 		// The row that plays says "stop"; the others "play".
 		expect(childRow(reactions, "r2").querySelector("button.child-play")?.getAttribute("aria-label")).toBe("Остановить");
 		expect(childRow(reactions, "r1").querySelector("button.child-play")?.getAttribute("aria-label")).toBe("Воспроизвести");
-		expect(one<HTMLElement>("button.child-remove", childRow(reactions, "r2")).title).toBe("Убрать из группы");
+		expect(one<HTMLElement>("button.child-remove", childRow(reactions, "r2")).title).toBe("Удалить звук");
 		// The names are the user's own, and stay as they typed them.
 		expect(reactions.querySelector(".group-name")?.textContent).toBe("Reactions");
 		expect(childRow(reactions, "r2").querySelector(".child-name")?.textContent).toBe("reaction_02");
-		// "Default" is the interface's; the devices are the system's own names.
-		expect(textOf("#dropdown-mainDevice .dropdown-text")).toBe("Default");
-		expect(all("ms-dropdownitem", one("#dropdown-mainDevice")).map(item => item.textContent)).toEqual(["Default", "Speakers", "Headphones", "CABLE Input"]);
 	});
 
 	test("changes back to English the same way", async () => {
@@ -181,13 +173,13 @@ describe("the language of the interface", () => {
 		expect(rowOf("Reactions")).toBe(reactions);
 		expect(one("ms-seekbar")).toBe(seekbar);
 		expect(instances()).toEqual(playing);
-		expect(titlebarLabels()).toEqual(["Close", "Maximize or restore", "Minimize"]);
+		expect(titlebarLabels()).toEqual(["About SoundHotkeys v0.1.0", "Close", "Minimize"]);
 		expect(textOf(soundsTitle)).toBe("Sounds (4)");
 		expect(textOf(`${settingsButton} span`)).toBe("Settings");
 		expect(badges()).toEqual(["[Shuffle]", "[Sequence]", "[Random]"]);
-		expect(hotkeyLabels()).toEqual(["F1", "No Keybind", "No Keybind", "No Keybind"]);
-		expect(all("#quicksettings .toggler-label").map(label => label.textContent)).toEqual(["Keybinds", "Overlap sounds", "Loop sounds"]);
-		expect(tooltipOf("#btndevicesettings")).toBe("Audio Devices");
+		expect(hotkeyLabels()).toEqual(["F1", "Not assigned", "Not assigned", "Not assigned"]);
+		expect(all("#quicksettings .toggler-label").map(label => label.textContent))
+			.toEqual(["Keybinds", "A new sound doesn't stop the previous one", "Repeat the sound until stopped"]);
 		expect(childRow(reactions, "r2").querySelector("button.child-play")?.getAttribute("aria-label")).toBe("Stop");
 		expect(childRow(reactions, "r1").querySelector("button.child-play")?.getAttribute("aria-label")).toBe("Play");
 		expect(one<HTMLInputElement>("#soundlist-searchbox").placeholder).toBe("Search…");
@@ -197,7 +189,7 @@ describe("the language of the interface", () => {
 		await settle();
 		expect(textOf(`${form} .settings-header h1`)).toBe("Settings");
 		expect(textOf(`${form} .settings-back span`)).toBe("Back to the soundboard");
-		expect(all(`${form} .settings-section-title`).map(title => title.textContent)[0]).toBe("Language");
+		expect(all(`${form} .settings-section-title`).map(title => title.textContent)[0]).toBe("Language and theme");
 		expect(textOf(`${form} .settings-footer button:last-child`)).toBe("Save");
 		click(button(one(`${form} .settings-footer`), "Close"));
 		await settle();
@@ -209,7 +201,7 @@ describe("the language of the interface", () => {
 		languageChanged.addHandler(translations);
 
 		// Another setting saved, the same language: nothing is translated again.
-		window.actions.saveSettings({ minToTray: false });
+		window.actions.saveSettings({ minimizeToTaskbar: false });
 		await settle();
 		expect(translations).not.toHaveBeenCalled();
 		expect(document.documentElement.lang).toBe("en");

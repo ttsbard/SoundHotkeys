@@ -42,6 +42,11 @@
     min-width: 400px;
 }
 
+/* In the light theme the text of the window follows the palette, like everywhere else. */
+:root[data-theme="light"] .modal-window {
+    color: var(--color-white);
+}
+
 .modal-window.hidden {
     opacity: 0;
     transform: scale(0.9)
@@ -130,6 +135,8 @@
 
 .modal-footer .button-warn {
     background-color: var(--color-red);
+    /* The warning button is the accent: what is written on it keeps its color in both themes. */
+    color: var(--color-on-accent);
 }
 
 .modal-footer button.button-warn:active {
@@ -138,4 +145,94 @@
 
 .modal-footer .button-warn:hover {
     background-color: var(--color-red-light);
+}
+
+.hotkey-conflict-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 8px 0;
+}
+
+.hotkey-conflict-row {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+}
+
+.hotkey-conflict-where {
+    font-size: 12px;
+    color: var(--color-lightL);
+}
+
+/* «О программе» and the help that follows it. Everything wraps inside the body of the
+ * dialog: at the narrowest window nothing runs out of it horizontally. */
+
+.about-view {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+}
+
+.about-icon {
+    display: block;
+    margin: 0 auto;
+    height: 64px;
+}
+
+.about-version {
+    text-align: center;
+    margin: 0 0 10px 0;
+}
+
+.about-description {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.about-buttons {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    max-width: 300px;
+    width: 100%;
+    margin: 0 auto;
+}
+
+.about-buttons button {
+    line-height: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.about-update-info {
+    margin: 0;
+    text-align: center;
+}
+
+.about-help {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+}
+
+.about-topic {
+    min-width: 0;
+}
+
+.about-topic h5 {
+    margin: 0 0 2px 0;
+    font-size: 12px;
+    color: var(--color-white);
+}
+
+.about-topic p {
+    overflow-wrap: anywhere;
+}
+
+/* The page of the dialog that is not shown now. */
+.about-hidden {
+    display: none;
 }

@@ -1,13 +1,14 @@
 //! The main window: made when it is shown, destroyed when the application goes to the tray,
 //! and made again when it comes back.
 //!
-//! A window holds a WebView, which costs tens of megabytes and processes of its own. With
-//! `minToTray` on, minimizing or closing the window destroys it: what is left is the core
-//! thread and the engines, and the tray brings the window back, made anew and starting from
-//! `get_initial_content`.
+//! A window holds a WebView, which costs tens of megabytes and processes of its own. When it
+//! goes to the tray — a close or a minimize the settings send there — it is destroyed: what is
+//! left is the core thread and the engines, and the tray brings the window back, made anew and
+//! starting from `get_initial_content`.
 
 use std::sync::Arc;
 
+use ms_core::models::CloseAction;
 use tauri::{AppHandle, Manager, WebviewWindow, WebviewWindowBuilder, Window, WindowEvent};
 
 use crate::shutdown;
@@ -32,13 +33,20 @@ pub fn on_event(window: &Window, event: &WindowEvent) {
 
     match event {
         WindowEvent::CloseRequested { api, .. } => {
-            // With minToTray a close is not the end: the window is unloaded and the tray keeps
-            // the application.
-            if app.settings().min_to_tray {
-                api.prevent_close();
-                unload(handle, &app);
+            // A close is what the settings say it is: to the tray, a minimize to the taskbar,
+            // or the end.
+            match app.settings().close_action {
+                CloseAction::Tray => {
+                    api.prevent_close();
+                    unload(handle, &app);
+                }
+                CloseAction::Minimize => {
+                    api.prevent_close();
+                    minimize_to_the_taskbar(window, &app);
+                }
+                // The close goes through, and `Destroyed` ends the application.
+                CloseAction::Exit => {}
             }
-            // Without it the close goes through, and `Destroyed` ends the application.
         }
         WindowEvent::Resized(_) => {
             if app.is_unloading() {
@@ -48,11 +56,17 @@ pub fn on_event(window: &Window, event: &WindowEvent) {
             // from the window): the window is asked what it is.
             match window.is_minimized() {
                 Ok(true) => {
-                    if app.settings().min_to_tray {
+                    // The minimize a close asked for stays on the taskbar whatever the
+                    // settings say of minimizing; every other one goes to the tray when the
+                    // settings say so.
+                    if !app.is_taskbar_minimize() && !app.settings().minimize_to_taskbar {
                         unload(handle, &app);
                     }
                 }
-                Ok(false) => remember(handle, &app),
+                Ok(false) => {
+                    app.end_taskbar_minimize();
+                    remember(handle, &app);
+                }
                 Err(error) => log::warn!("The state of the main window is not known: {error}"),
             }
         }
@@ -61,9 +75,19 @@ pub fn on_event(window: &Window, event: &WindowEvent) {
                 remember(handle, &app);
             }
         }
+        WindowEvent::Focused(focused) => {
+            if !*focused {
+                // The keys go to another window now: no text field of ours holds them, and a
+                // session the window was recording can no longer be ended by its recorder.
+                app.input().set_text_input_active(false);
+                app.input().stop_all_recording();
+            }
+        }
         WindowEvent::Destroyed => {
             // The window can no longer end the session it recorded: hotkeys stay suppressed.
             app.input().stop_all_recording();
+            // Nor can it say that its text fields let go of the keys: said here.
+            app.input().set_text_input_active(false);
             if !app.end_unload() {
                 // Closed for good: the application ends with its window.
                 shutdown::start(handle.clone());
@@ -105,6 +129,17 @@ pub fn show(handle: &AppHandle) {
                 log::error!("The main window could not be made: {error}");
             }
         }
+    }
+}
+
+/// Minimizes the window to the taskbar, as a close that says so asks. One minimize can report
+/// itself through more than one `Resized`, so the mark stays on until the window is back, and
+/// every `Resized` of the minimized window lets it be.
+fn minimize_to_the_taskbar(window: &Window, app: &Arc<App>) {
+    app.begin_taskbar_minimize();
+    if let Err(error) = window.minimize() {
+        log::warn!("The main window could not be minimized: {error}");
+        app.end_taskbar_minimize();
     }
 }
 
@@ -152,8 +187,10 @@ fn unload(handle: &AppHandle, app: &Arc<App>) {
         app.end_unload();
         return;
     };
-    // The recorder of a window that goes away never gets to end its session: ended here.
+    // The recorder of a window that goes away never gets to end its session: ended here, and
+    // its text fields let go of the keys with it.
     app.input().stop_all_recording();
+    app.input().set_text_input_active(false);
     remember_geometry(&window, app);
     // Out of sight at once, for a close: what is left of it is destroyed a moment later.
     let _ = window.hide();
