@@ -5,6 +5,7 @@ import { ISoundboardData } from "../../shared/models/dataInterfaces";
 import { FileSelector, KeyRecorder, Slider, TextField } from "../elements";
 import { HotkeyConflictModal, MessageModal, Modal } from "../modals";
 import { applyReassignments, findHotkeyConflicts, HotkeyOwner } from "../util/hotkeyConflicts";
+import { confirmDiscardChanges, sameKeySequence } from "../util/discardConfirmation";
 import Utils from "../util/utils";
 
 export default class SoundboardModal extends Modal {
@@ -26,6 +27,7 @@ export default class SoundboardModal extends Modal {
 	/** True while the conflict dialog is open on top: the editor must not react to Escape, so
 	 * the first one answers the dialog alone. */
 	private resolvingConflict = false;
+	private confirmingDiscard = false;
 
 	constructor() { super(false); }
 
@@ -78,6 +80,7 @@ export default class SoundboardModal extends Modal {
 		return [
 			this.nameElement,
 			this.folderElement,
+			Modal.getLabel(t("field.volume")),
 			this.volumeElement,
 			Modal.getLabel(t("field.hotkey")),
 			this.keysElement,
@@ -90,13 +93,41 @@ export default class SoundboardModal extends Modal {
 
 		return [
 			this.removeButton,
-			Modal.getButton(t("common.close"), () => { super.close(); }),
+			Modal.getButton(t("common.close"), () => { this.requestClose(); }),
 			this.okButton,
 		];
 	}
 
 	protected canCloseWithKey(): boolean {
-		return !this.keysElement.isRecording && !this.resolvingConflict;
+		return !this.keysElement.isRecording && !this.resolvingConflict && !this.confirmingDiscard;
+	}
+
+	protected canCloseWithBackdrop(): boolean {
+		return false;
+	}
+
+	protected requestClose(): void {
+		if (!this.hasUnsavedChanges()) {
+			this.close();
+			return;
+		}
+		if (this.confirmingDiscard) return;
+		this.confirmingDiscard = true;
+		void confirmDiscardChanges()
+			.then(confirmed => {
+				if (confirmed) this.close();
+			})
+			.finally(() => {
+				this.confirmingDiscard = false;
+			});
+	}
+
+	private hasUnsavedChanges(): boolean {
+		if (!this.loadedSoundboard) return false;
+		return this.nameElement.value !== this.loadedSoundboard.name
+			|| (this.folderElement.value || "") !== (this.loadedSoundboard.linkedFolder || "")
+			|| Math.abs(this.volumeElement.value - this.loadedSoundboard.volume) > 1e-6
+			|| !sameKeySequence(this.keysElement.keys, this.loadedSoundboard.keys);
 	}
 
 	private update(): void {

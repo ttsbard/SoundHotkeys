@@ -6,7 +6,7 @@ import {
 	type ReleaseInfoDto,
 	type UpdateStatusDto,
 } from "../../shared/updates";
-import { Modal, NewsModal } from "../modals";
+import { Modal } from "../modals";
 import UpdateInstallModal from "./updateInstallModal";
 
 /** Version, the update checks, project links and offline help. */
@@ -17,7 +17,6 @@ export default class MSModal extends Modal {
 	 * help carries it in the translations themselves. */
 	private readonly appName = "SoundHotkeys";
 	private aboutView!: HTMLDivElement;
-	private helpView!: HTMLDivElement;
 	/** The card of the update checks, rebuilt as the state it shows changes. */
 	private updatesBlock!: HTMLDivElement;
 	/** The state as the backend last told it. */
@@ -60,10 +59,7 @@ export default class MSModal extends Modal {
 
 	getContent(): HTMLElement[] {
 		this.aboutView = this.buildAboutView();
-		this.helpView = this.buildHelpView();
-		// The about page opens; the help is hidden until «How to use» is taken.
-		this.helpView.classList.add("about-hidden");
-		return [this.aboutView, this.helpView];
+		return [this.aboutView];
 	}
 
 	getFooterButtons(): HTMLButtonElement[] {
@@ -89,71 +85,15 @@ export default class MSModal extends Modal {
 		const btnGitHub = Modal.getIconButton("open_in_browser", t("about.github"), () => void window.actions.openRepo());
 		const btnReport = Modal.getIconButton("open_in_browser", t("about.feedback"), () => void window.actions.openFeedback());
 
-		const btnChanges = Modal.getButton(t("about.changes"), async (): Promise<void> => {
-			this.close();
-			if (!this.parentElement) return;
-			const newsModal = await NewsModal.load();
-			void newsModal.open();
-		});
-
-		const btnHelp = Modal.getButton(t("about.howToUse"), () => { this.showHelp(); });
-
-		buttons.append(btnChanges, btnHelp, btnGitHub, btnReport);
-		view.append(ver, this.updatesBlock, buttons);
+		buttons.append(btnGitHub, btnReport);
+		view.append(ver, buttons, this.updatesBlock);
 		void this.setVersionNumber();
 
 		return view;
 	}
 
-	private buildHelpView(): HTMLDivElement {
-		const view = document.createElement("div");
-		view.classList.add("about-help");
-		// The topics are translations: text, never markup, so the help works offline.
-		const topics = [
-			["about.help.sounds.title", "about.help.sounds.text"],
-			["about.help.hotkeys.title", "about.help.hotkeys.text"],
-			["about.help.boards.title", "about.help.boards.text"],
-			["about.help.audio.title", "about.help.audio.text"],
-			["about.help.appearance.title", "about.help.appearance.text"],
-		] as const;
-		for (const [titleKey, textKey] of topics) {
-			const section = document.createElement("section");
-			section.classList.add("about-topic");
-			const title = document.createElement("h5");
-			title.textContent = t(titleKey);
-			const text = document.createElement("p");
-			text.textContent = t(textKey);
-			section.append(title, text);
-			view.append(section);
-		}
-		return view;
-	}
-
-	private showAbout(): void {
-		this.modalTitle = this.appName;
-		this.aboutView.classList.remove("about-hidden");
-		this.helpView.classList.add("about-hidden");
-		this.setFooterButtons([this.closeButton()]);
-	}
-
-	private showHelp(): void {
-		this.modalTitle = t("about.helpTitle");
-		this.aboutView.classList.add("about-hidden");
-		this.helpView.classList.remove("about-hidden");
-		this.setFooterButtons([
-			Modal.getButton(t("about.back"), () => { this.showAbout(); }),
-			this.closeButton(),
-		]);
-	}
-
 	private closeButton(): HTMLButtonElement {
 		return Modal.getButton(t("common.close"), () => { this.close(); });
-	}
-
-	/** The footer is built once when the dialog opens: a page of the dialog brings its own
-	 * buttons in its place. */
-	private setFooterButtons(buttons: HTMLButtonElement[]): void {
-		this.querySelector(".modal-footer")?.replaceChildren(...buttons);
 	}
 
 	private async setVersionNumber(): Promise<void> {

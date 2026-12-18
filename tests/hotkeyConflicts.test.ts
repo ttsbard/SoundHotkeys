@@ -74,6 +74,9 @@ const openSoundEditor = async (name: string): Promise<void> => {
 /** Closes an editor over its Close button and waits past the closing animation. */
 const closeEditor = async (selector: string): Promise<void> => {
 	click(byText<HTMLButtonElement>("button", "Close", one(selector)));
+	await settle();
+	const confirm = document.querySelector("ms-confirmmodal");
+	if (confirm) click(byText<HTMLButtonElement>("button", "Discard", one(".modal-footer", confirm)));
 	await gone(selector);
 };
 

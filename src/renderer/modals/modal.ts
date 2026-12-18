@@ -27,7 +27,7 @@ export default abstract class Modal extends HTMLElement {
 
 	keyUpHandler = (e: KeyboardEvent): void => {
 		if (e.key == "Escape" && this.canCloseWithKey())
-			this.close();
+			this.requestClose();
 	};
 
 	/** A button with a text label. The label is text, never markup: it is a translation. */
@@ -75,7 +75,9 @@ export default abstract class Modal extends HTMLElement {
 		window.classList.add("modal-window");
 		const dimmer = document.createElement("div");
 		dimmer.classList.add("modal-dimmer");
-		dimmer.addEventListener("click", () => this.close());
+		dimmer.addEventListener("click", () => {
+			if (this.canCloseWithBackdrop()) this.requestClose();
+		});
 
 		//Header
 		const header = document.createElement("div");
@@ -119,6 +121,16 @@ export default abstract class Modal extends HTMLElement {
 	protected abstract getContent(): HTMLElement[];
 	protected abstract getFooterButtons(): HTMLButtonElement[];
 	protected abstract canCloseWithKey(): boolean;
+
+	protected canCloseWithBackdrop(): boolean {
+		return true;
+	}
+
+	/** Called on user-initiated close (Escape, Close button, or backdrop click).
+	 * Subclasses with unsaved drafts can override this to confirm before calling `close()`. */
+	protected requestClose(): void {
+		this.close();
+	}
 
 	open(): Promise<void> {
 		MSR.instance.modalManager.openModal(this);

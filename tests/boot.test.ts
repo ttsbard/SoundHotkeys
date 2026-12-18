@@ -26,7 +26,7 @@ afterEach(async () => {
 		document.documentElement.innerHTML = indexHtml;
 		expect(document.querySelectorAll("ms-titlebar button")).toHaveLength(0);
 		expect(document.getElementById("logo")).not.toBeNull();
-		expect(document.querySelector("ms-titlebar span")).toBeNull();
+		expect(document.getElementById("titlebar-title")?.textContent).toBe("SoundHotkeys");
 
 		const transport = new MockTransport();
 		started.push(transport);

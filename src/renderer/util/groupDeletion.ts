@@ -41,3 +41,19 @@ export async function confirmGroupDeletion(group: { uuid: string, name: string }
 		groupConfirmationOpen = false;
 	}
 }
+
+/** Shared gate for every path that ungroups a group: shows a single confirmation
+ * dialog before dissolving the group wrapper. */
+export async function confirmGroupUngroup(group: { name: string }): Promise<boolean> {
+	if (groupConfirmationOpen) return false;
+	groupConfirmationOpen = true;
+	try {
+		const name = document.createElement("b");
+		name.textContent = group.name;
+		const text = tDom("groups.ungroup.confirm", { name });
+		const modal = new ConfirmModal(t("groups.ungroup.title"), text, t("group.ungroup"));
+		return await modal.ask();
+	} finally {
+		groupConfirmationOpen = false;
+	}
+}

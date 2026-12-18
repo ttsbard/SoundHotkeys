@@ -5,8 +5,9 @@ import { GroupBusyPolicy, GroupMode, IGroupData } from "../../shared/models/data
 import { Dropdown, KeyRecorder, Slider, TextField } from "../elements";
 import { DropDownItem } from "../elements/dropdown";
 import { HotkeyConflictModal, MessageModal, Modal } from "../modals";
-import { confirmGroupDeletion } from "../util/groupDeletion";
+import { confirmGroupDeletion, confirmGroupUngroup } from "../util/groupDeletion";
 import { applyReassignments, findHotkeyConflicts, HotkeyOwner } from "../util/hotkeyConflicts";
+import { confirmDiscardChanges, sameKeySequence } from "../util/discardConfirmation";
 import Utils from "../util/utils";
 
 export default class GroupModal extends Modal {
@@ -24,6 +25,7 @@ export default class GroupModal extends Modal {
 	/** True while the delete confirmation is open on top: the editor must not
 	react to Escape, so a cancelled deletion leaves it open. */
 	private confirmingDeletion = false;
+	private confirmingDiscard = false;
 	/** The bindings a "Reassign" in the conflict dialog named, to clear once this form saves.
 	 * While it does not, nothing outside the form changes: a cancelled form leaves them as they
 	 * are. A recording that ends replaces the plan, and so does a cleared field. */
@@ -49,7 +51,39 @@ export default class GroupModal extends Modal {
 	}
 
 	protected canCloseWithKey(): boolean {
-		return !this.keysElement.isRecording && !this.confirmingDeletion && !this.resolvingConflict;
+		return !this.keysElement.isRecording && !this.confirmingDeletion && !this.resolvingConflict && !this.confirmingDiscard;
+	}
+
+	protected canCloseWithBackdrop(): boolean {
+		return false;
+	}
+
+	protected requestClose(): void {
+		if (!this.hasUnsavedChanges()) {
+			this.close();
+			return;
+		}
+		if (this.confirmingDiscard) return;
+		this.confirmingDiscard = true;
+		void confirmDiscardChanges()
+			.then(confirmed => {
+				if (confirmed) this.close();
+			})
+			.finally(() => {
+				this.confirmingDiscard = false;
+			});
+	}
+
+	private hasUnsavedChanges(): boolean {
+		if (!this.loadedGroup) return false;
+		const mode = (this.modeElement.selectedItem?.value as GroupMode | undefined) ?? this.loadedGroup.mode;
+		const busyPolicy = (this.busyPolicyElement.selectedItem?.value as GroupBusyPolicy | undefined)
+			?? this.loadedGroup.busyPolicy;
+		return this.nameElement.value !== this.loadedGroup.name
+			|| mode !== this.loadedGroup.mode
+			|| busyPolicy !== this.loadedGroup.busyPolicy
+			|| Math.abs(this.volumeElement.value - this.loadedGroup.volume) > 1e-6
+			|| !sameKeySequence(this.keysElement.keys, this.loadedGroup.keys);
 	}
 
 	protected connectedCallback(): void {
@@ -76,6 +110,7 @@ export default class GroupModal extends Modal {
 			this.nameElement,
 			this.modeElement,
 			this.busyPolicyElement,
+			Modal.getLabel(t("field.volume")),
 			this.volumeElement,
 			Modal.getLabel(t("field.hotkey")),
 			this.keysElement,
@@ -90,7 +125,7 @@ export default class GroupModal extends Modal {
 		return [
 			this.ungroupButton,
 			this.removeButton,
-			Modal.getButton(t("common.close"), () => { this.close(); }, false, false),
+			Modal.getButton(t("common.close"), () => { this.requestClose(); }, false, false),
 			this.okButton
 		];
 	}
@@ -207,6 +242,14 @@ export default class GroupModal extends Modal {
 
 	private async ungroup(): Promise<void> {
 		if (!this.loadedGroup) throw Error("Calling openForEdit is required.");
+		this.confirmingDeletion = true;
+		let confirmed: boolean;
+		try {
+			confirmed = await confirmGroupUngroup(this.loadedGroup);
+		} finally {
+			this.confirmingDeletion = false;
+		}
+		if (!confirmed) return;
 		try {
 			await window.actions.ungroupGroup(this.loadedGroup.uuid);
 		} catch (error) {

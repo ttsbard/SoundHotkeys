@@ -132,27 +132,6 @@ describe("the groups", () => {
 		expect(progressOf("Reactions")).toBe("2/4");
 	});
 
-	test("are found by what they contain, even when they were never opened", async () => {
-		typeInto(one<HTMLInputElement>("#soundlist-searchbox"), "track_0");
-		await settle();
-		// The name index of the soundboard knows the children of every group.
-		expect(all<HTMLElement>(groupRows).map(row => row.style.display)).toEqual(["none", "", "none"]);
-		expect(soundNames().length).toBe(4);
-		expect(all<HTMLElement>(soundItems).every(item => item.style.display === "none")).toBe(true);
-
-		// A sound is found by its own name; the groups that hold nothing of the kind are hidden.
-		typeInto(one<HTMLInputElement>("#soundlist-searchbox"), "Laugh");
-		await settle();
-		expect(all<HTMLElement>(soundItems).map(item => item.style.display)).toEqual(["none", "", "none", "none"]);
-		expect(all<HTMLElement>(groupRows).every(row => row.style.display === "none")).toBe(true);
-
-		// Closing the search shows everything again.
-		typeInto(one<HTMLInputElement>("#soundlist-searchbox"), "");
-		await settle();
-		expect(all<HTMLElement>(soundItems).every(item => item.style.display === "")).toBe(true);
-		expect(all<HTMLElement>(groupRows).every(row => row.style.display === "")).toBe(true);
-	});
-
 	test("follow what the backend does to them", async () => {
 		// A group created elsewhere (a hotkey, the tray): it arrives expanded.
 		const created = await window.actions.createEmptyGroup("board-default", "Jingles", "first");
@@ -211,21 +190,5 @@ describe("another soundboard", () => {
 		// The settings are a command of the window, not of a soundboard.
 		expect(textOf(`${settingsButton} span`)).toBe("Settings");
 		one(settingsButton);
-	});
-
-	test("is shown through the search that is still open, until the search is closed", async () => {
-		typeInto(one<HTMLInputElement>("#soundlist-searchbox"), "Siren");
-		await settle();
-		// The search is the window's, not a soundboard's: it goes on filtering the next one.
-		click(boardItem("Default"));
-		await settle();
-		expect(all<HTMLElement>(soundItems).every(item => item.style.display === "none")).toBe(true);
-		expect(all<HTMLElement>(groupRows).every(row => row.style.display === "none")).toBe(true);
-		expect(textOf(soundsTitle)).toBe("Sounds (5)");
-
-		typeInto(one<HTMLInputElement>("#soundlist-searchbox"), "");
-		await settle();
-		expect(all<HTMLElement>(soundItems).every(item => item.style.display === "")).toBe(true);
-		expect(all<HTMLElement>(groupRows).every(row => row.style.display === "")).toBe(true);
 	});
 });

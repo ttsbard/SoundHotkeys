@@ -8,6 +8,7 @@ import showSourceCleanupFailures from "./sourceCleanupNotice";
 import ImportAttempt from "../util/importAttempt";
 import { confirmSoundDeletion } from "../util/soundDeletion";
 import { applyReassignments, findHotkeyConflicts, HotkeyOwner } from "../util/hotkeyConflicts";
+import { confirmDiscardChanges, sameKeySequence } from "../util/discardConfirmation";
 import Utils from "../util/utils";
 
 export default class SoundModal extends Modal {
@@ -37,6 +38,7 @@ export default class SoundModal extends Modal {
 	/** True while the deletion confirmation is open on top: the editor must not react to
 	 * Escape, so the first one answers the dialog alone. */
 	private confirmingDeletion = false;
+	private confirmingDiscard = false;
 
 	constructor() { super(false); }
 
@@ -72,7 +74,36 @@ export default class SoundModal extends Modal {
 	}
 
 	protected canCloseWithKey(): boolean {
-		return !this.keysElement.isRecording && !this.resolvingConflict && !this.confirmingDeletion;
+		return !this.keysElement.isRecording && !this.resolvingConflict && !this.confirmingDeletion && !this.confirmingDiscard;
+	}
+
+	protected canCloseWithBackdrop(): boolean {
+		return false;
+	}
+
+	protected requestClose(): void {
+		if (!this.hasUnsavedChanges()) {
+			this.close();
+			return;
+		}
+		if (this.confirmingDiscard) return;
+		this.confirmingDiscard = true;
+		void confirmDiscardChanges()
+			.then(confirmed => {
+				if (confirmed) this.close();
+			})
+			.finally(() => {
+				this.confirmingDiscard = false;
+			});
+	}
+
+	private hasUnsavedChanges(): boolean {
+		if (!this.loadedSound) return false;
+		return this.nameElement.value !== this.loadedSound.name
+			|| this.pathElement.value !== this.loadedSound.path
+			|| Math.abs(this.volumeElement.value - this.loadedSound.volume) > 1e-6
+			|| !sameKeySequence(this.keysElement.keys, this.loadedSound.keys)
+			|| (this.isNew && this.moveElement.isOn);
 	}
 
 	protected connectedCallback(): void {
@@ -106,6 +137,7 @@ export default class SoundModal extends Modal {
 			this.nameElement,
 			this.moveElement,
 			this.pathElement,
+			Modal.getLabel(t("field.volume")),
 			this.volumeElement,
 			Modal.getLabel(t("field.hotkey")),
 			this.keysElement,
@@ -118,7 +150,7 @@ export default class SoundModal extends Modal {
 
 		const buttons = [
 			this.removeButton,
-			Modal.getButton(t("common.close"), () => { this.close(); }, false, false),
+			Modal.getButton(t("common.close"), () => { this.requestClose(); }, false, false),
 			this.okButton
 		];
 

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import {
-	all, byText, click, mountApp, one, settle, textOf, type MockTransport,
+	all, click, mountApp, one, settle, textOf, type MockTransport,
 } from "./helpers/app";
 
 let app!: MockTransport;
@@ -14,7 +14,6 @@ afterAll(async () => {
 });
 
 const about = "ms-msmodal";
-const news = "ms-newsmodal";
 const isOpen = (selector: string): boolean => document.querySelector(selector) !== null;
 const gone = (): Promise<void> => new Promise<void>(resolve => setTimeout(resolve, 350));
 const buttonOf = (label: string): HTMLButtonElement => {
@@ -23,7 +22,6 @@ const buttonOf = (label: string): HTMLButtonElement => {
 	if (!button) throw new Error(`The About dialog has no "${label}".`);
 	return button;
 };
-const isHelpShown = (): boolean => !one(".about-help", one(about)).classList.contains("about-hidden");
 const openAbout = async (): Promise<void> => {
 	expect(isOpen(about)).toBe(false);
 	click(one("#button-openAbout"));
@@ -63,38 +61,13 @@ describe("the About dialog", () => {
 		await closeAbout();
 	});
 
-	test("offers GitHub, Feedback, Changes and the help", async () => {
+	test("offers GitHub and Feedback only", async () => {
 		await openAbout();
-		for (const label of ["GitHub", "Feedback", "What's New", "How to use"]) {
+		for (const label of ["GitHub", "Feedback"]) {
 			buttonOf(label);
 		}
-		await closeAbout();
-	});
-
-	test("shows the five topics of the help, and comes back to the about page", async () => {
-		await openAbout();
-		click(buttonOf("How to use"));
-		await settle();
-		// The help is a page of the same dialog, read without the network.
-		expect(isOpen(about)).toBe(true);
-		expect(isHelpShown()).toBe(true);
-		expect(textOf("h1", one(about))).toBe("Help");
-		expect(all(".about-topic h5", one(about)).map(title => title.textContent)).toEqual([
-			"Add and play sounds",
-			"Hotkeys",
-			"Soundboards and groups",
-			"Audio output and Push-to-Talk",
-			"Appearance",
-		]);
-		for (const topic of all(".about-topic", one(about))) {
-			expect(topic.querySelector("p")?.textContent).not.toBe("");
-		}
-
-		click(buttonOf("Back"));
-		await settle();
-		expect(isHelpShown()).toBe(false);
-		expect(textOf("h1", one(about))).toBe("SoundHotkeys");
-		expect(textOf(".about-version", one(about))).toBe("Version 9.9.9");
+		expect(() => buttonOf("What's New")).toThrow();
+		expect(() => buttonOf("How to use")).toThrow();
 		await closeAbout();
 	});
 
@@ -106,17 +79,5 @@ describe("the About dialog", () => {
 		expect(app.callsTo("openRepo")).toHaveLength(1);
 		expect(app.callsTo("openFeedback")).toHaveLength(1);
 		await closeAbout();
-	});
-
-	test("opens the changes from the dialog", async () => {
-		await openAbout();
-		click(buttonOf("What's New"));
-		await settle();
-		// The news are a dialog of their own.
-		expect(isOpen(news)).toBe(true);
-		click(byText<HTMLButtonElement>("button", "Close", one(news)));
-		await gone();
-		expect(isOpen(news)).toBe(false);
-		expect(isOpen(about)).toBe(false);
 	});
 });

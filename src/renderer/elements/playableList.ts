@@ -5,7 +5,7 @@ import { IBaseData, IGroupData, ISoundboardData } from "../../shared/models/data
 import GroupModal from "../modals/groupModal";
 import type { DragEventArgs } from "../draggableManager";
 import MSR from "../msr";
-import { confirmGroupDeletion } from "../util/groupDeletion";
+import { confirmGroupDeletion, confirmGroupUngroup } from "../util/groupDeletion";
 import { fireCommand } from "../util/fireCommand";
 import UiLayoutPrefs from "../util/uiLayoutPrefs";
 import PlayableNameIndex from "../util/playableNameIndex";
@@ -899,7 +899,7 @@ export default class PlayableList extends HTMLElement {
 		addItem(t("group.menu.resetProgress"), "restart_alt",
 			() => void window.actions.resetGroupProgress(group.uuid),
 			group.mode !== "shuffle" && group.mode !== "sequence");
-		addItem(t("group.menu.ungroup"), "ungroup", () => fireCommand(window.actions.ungroupGroup(group.uuid)), !canModify);
+		addItem(t("group.menu.ungroup"), "ungroup", () => void this.ungroupGroup(row), !canModify);
 		addItem(t("common.delete"), "delete", () => void this.deleteGroup(row), !canModify);
 
 		document.body.append(menu);
@@ -943,6 +943,12 @@ export default class PlayableList extends HTMLElement {
 	private async deleteGroup(row: GroupRow): Promise<void> {
 		if (!await confirmGroupDeletion(row.group)) return;
 		fireCommand(window.actions.deletePlayable(row.group.uuid));
+	}
+
+	/** Ungroups the group after confirming with the user. */
+	private async ungroupGroup(row: GroupRow): Promise<void> {
+		if (!await confirmGroupUngroup(row.group)) return;
+		fireCommand(window.actions.ungroupGroup(row.group.uuid));
 	}
 
 	// Handlers

@@ -9,7 +9,6 @@ import SoundboardItem from "./elements/soundboardItem";
 import SoundboardList from "./elements/soundboardList";
 import Dropdown from "./elements/dropdown";
 import Tooltip from "./elements/tooltip";
-import SearchBox from "./elements/searchBox";
 import IconButton from "./elements/iconButton";
 import Seekbar from "./elements/seekbar";
 import MessageHost from "./elements/messageHost";
@@ -34,7 +33,6 @@ export {
 	SoundboardList,
 	Dropdown,
 	Tooltip,
-	SearchBox,
 	IconButton,
 	Seekbar,
 	MessageHost,
@@ -62,7 +60,6 @@ const definitions: [string, CustomElementConstructor][] = [
 	["ms-infoballoon", InfoBalloon],
 	["ms-dropdown", Dropdown],
 	["ms-keyrecorder", KeyRecorder],
-	["ms-searchbox", SearchBox],
 	["ms-soundboard", SoundboardItem],
 	["ms-soundboardlist", SoundboardList],
 	["ms-textfield", TextField],

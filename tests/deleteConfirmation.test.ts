@@ -254,3 +254,55 @@ describe("the editor of a sound", () => {
 		expect(await uuidsOf("board-stage")).toEqual(["g-bells"]);
 	});
 });
+
+describe("ungrouping a group", () => {
+	test("from the group menu asks before ungrouping, and cancels", async () => {
+		app.clearHistory();
+		const row = all("ms-grouprow").find(el => el.textContent?.includes("Bells"))!;
+		expect(row).toBeDefined();
+		click(one("button.menu", row));
+		await settle();
+		click(byText<HTMLSpanElement>("button.group-context-menu-item span", "Ungroup", one(".group-context-menu")));
+		await settle();
+
+		expect(one("ms-confirmmodal")).toBeDefined();
+		expect(questionText())
+			.toBe("Ungroup Bells? Its sounds and nested groups will stay in the parent list.");
+		expect(questionNames()).toEqual(["Bells"]);
+		expect(app.callsTo("ungroupGroup")).toEqual([]);
+
+		await cancelDeletion();
+		expect(app.callsTo("ungroupGroup")).toEqual([]);
+		expect(await uuidsOf("board-stage")).toEqual(["g-bells"]);
+	});
+
+	test("from the group editor asks before ungrouping, Escape keeps the editor, and confirm ungroups", async () => {
+		const row = all("ms-grouprow").find(el => el.textContent?.includes("Bells"))!;
+		expect(row).toBeDefined();
+		click(one("button.menu", row));
+		await settle();
+		click(byText<HTMLSpanElement>("button.group-context-menu-item span", "Edit", one(".group-context-menu")));
+		await settle();
+		const editor = one("ms-groupmodal");
+
+		app.clearHistory();
+		click(byText<HTMLButtonElement>("button", "Ungroup", editor));
+		await settle();
+		expect(one("ms-confirmmodal")).toBeDefined();
+		expect(questionText())
+			.toBe("Ungroup Bells? Its sounds and nested groups will stay in the parent list.");
+		expect(app.callsTo("ungroupGroup")).toEqual([]);
+
+		document.dispatchEvent(new KeyboardEvent("keyup", { key: "Escape", bubbles: true }));
+		await waitGone("ms-confirmmodal");
+		expect(one("ms-groupmodal")).toBeDefined();
+		expect(app.callsTo("ungroupGroup")).toEqual([]);
+
+		click(byText<HTMLButtonElement>("button", "Ungroup", editor));
+		await settle();
+		click(byText<HTMLButtonElement>("button", "Ungroup", one("ms-confirmmodal .modal-footer")));
+		await waitGone("ms-confirmmodal");
+		await waitGone("ms-groupmodal");
+		expect(app.callsTo("ungroupGroup")).toEqual([["g-bells"]]);
+	});
+});

@@ -76,15 +76,12 @@ describe("the language of the interface", () => {
 		expect(tooltipOf("#button-stopAll")).toBe("Stop All");
 		expect(tooltipOf("#button-addSoundboard")).toBe("Add Soundboard");
 		expect(tooltipOf("#open-folder-button")).toBe("Open Folder");
-		expect(one<HTMLInputElement>("#soundlist-searchbox").placeholder).toBe("Search…");
 	});
 
 	test("changes to Russian at once, with nothing reloaded and nothing lost", async () => {
-		// A state worth keeping: an open group, a search, a sound that plays.
+		// A state worth keeping: an open group, a sound that plays.
 		const reactions = rowOf("Reactions");
 		click(reactions.querySelector("button.toggle"));
-		await settle();
-		typeInto(one<HTMLInputElement>("#soundlist-searchbox"), "Rea");
 		await settle();
 		playSound("Applause");
 		app.advance(1500);
@@ -128,8 +125,6 @@ describe("the language of the interface", () => {
 		expect(children.filter(row => row.classList.contains("played")).map(row => row.dataset.uuid)).toEqual(["r1", "r3"]);
 		expect(children.filter(row => row.classList.contains("playing")).map(row => row.dataset.uuid)).toEqual(["r2"]);
 		expect(childRow(reactions, "r2").querySelector("button.child-play i")?.textContent).toBe("stop");
-		// The search still filters, the counter is where it was.
-		expect(all<HTMLElement>(groupRows).map(row => row.style.display)).toEqual(["", "none", "none"]);
 		expect(progressOf("Reactions")).toBe("2/4");
 		// Told once, for everything shown.
 		expect(translations).toHaveBeenCalledTimes(1);
@@ -150,7 +145,6 @@ describe("the language of the interface", () => {
 		expect(tooltipOf("#btnquicksettings")).toBe("Быстрые настройки");
 		expect(tooltipOf("#button-stopAll")).toBe("Остановить всё");
 		expect(tooltipOf("#button-addSoundboard")).toBe("Добавить панель");
-		expect(one<HTMLInputElement>("#soundlist-searchbox").placeholder).toBe("Поиск…");
 		// The commands of a group, and of its rows.
 		expect(all(".group-header button", reactions).map(control => control.getAttribute("aria-label")))
 			.toEqual(["Развернуть или свернуть группу", "Запустить группу", "Добавить файлы в группу", "Действия с группой"]);
@@ -186,7 +180,6 @@ describe("the language of the interface", () => {
 			.toEqual(["Keybinds", "A new sound doesn't stop the previous one", "Repeat the sound until stopped"]);
 		expect(childRow(reactions, "r2").querySelector("button.child-play")?.getAttribute("aria-label")).toBe("Stop");
 		expect(childRow(reactions, "r1").querySelector("button.child-play")?.getAttribute("aria-label")).toBe("Play");
-		expect(one<HTMLInputElement>("#soundlist-searchbox").placeholder).toBe("Search…");
 
 		// The settings form says the new language, now that it is open and the next time.
 		click(one(settingsButton));

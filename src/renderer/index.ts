@@ -14,7 +14,6 @@ import {
 	MessageHost,
 	PlayableItem,
 	PlayableList,
-	SearchBox,
 	SettingsForm,
 	SoundboardList,
 	Toggler,
@@ -65,7 +64,6 @@ let addSoundboardDropArea!: FileDropArea;
 
 //#region Right
 let panelRight!: HTMLDivElement;
-let searchBox!: SearchBox;
 let playableList!: PlayableList;
 let openFolderButton!: HTMLElement;
 
@@ -273,7 +271,6 @@ function getElementReferences(): void {
 	addSoundboardDropArea = document.getElementById("droparea-addSoundboard") as unknown as FileDropArea;
 
 	panelRight = document.getElementById("panel-right") as HTMLDivElement;
-	searchBox = document.getElementById("searchbox") as unknown as SearchBox;
 	playableList = document.getElementById("soundlist") as unknown as PlayableList;
 	openFolderButton = document.getElementById("open-folder-button") as HTMLElement;
 
@@ -344,22 +341,6 @@ function addElementListeners(): void {
 		const currentSoundboard = await window.actions.getCurrentSoundboard();
 		// The page goes to the folder, which the browser lists on its own.
 		if (currentSoundboard?.linkedFolder) window.location.href = currentSoundboard.linkedFolder;
-	});
-
-	searchBox.onInput.addHandler(v => {
-		playableList.filter(v);
-	});
-
-	searchBox.onButtonClick.addHandler(() => {
-		playableList.filter("");
-	});
-
-	// The search box builds its field in code: its texts are messages all the same.
-	const searchInput = searchBox.querySelector<HTMLInputElement>("#soundlist-searchbox");
-	const searchButton = searchBox.querySelector("#soundlist-searchbox-button");
-	bindLanguage(() => {
-		if (searchInput) searchInput.placeholder = t("search.placeholder");
-		searchButton?.setAttribute("aria-label", t("search.toggle"));
 	});
 
 	playableList.onItemDragStart.addHandler(async () => {

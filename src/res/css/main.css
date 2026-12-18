@@ -13,7 +13,7 @@
 @import 'SoundList.css';
 @import 'SoundboardList.css';
 @import 'ActionpanelContainer.css';
-@import 'SoundSearch.css';
+
 @import 'KeyRecorder.css';
 @import 'News.css';
 @import 'InfoBalloon.css';
@@ -26,6 +26,7 @@
 @import 'GroupRow.css';
 @import 'Settings.css';
 @import 'UpdateBubble.css';
+@import 'UpdatesModal.css';
 
 body,
 html {

@@ -55,3 +55,18 @@ ms-titlebar #logo {
     margin: 4px 6px;
     pointer-events: none;
 }
+
+ms-titlebar #titlebar-title {
+    float: left;
+    line-height: var(--title-height);
+    font-family: 'Roboto';
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--color-grayL);
+    user-select: none;
+    pointer-events: none;
+}
+
+body.focused ms-titlebar #titlebar-title {
+    color: var(--color-white);
+}

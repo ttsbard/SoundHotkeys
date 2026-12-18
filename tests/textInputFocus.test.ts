@@ -26,7 +26,16 @@ beforeEach(async () => {
 	app.clearHistory();
 });
 
-const searchbox = (): HTMLInputElement => one<HTMLInputElement>("#soundlist-searchbox");
+const searchbox = (): HTMLInputElement => {
+	let input = document.querySelector<HTMLInputElement>("#test-text-input");
+	if (!input) {
+		input = document.createElement("input");
+		input.id = "test-text-input";
+		input.type = "text";
+		document.body.append(input);
+	}
+	return input;
+};
 const button = (): HTMLElement => one<HTMLElement>("#button-openSettings");
 const settingsForm = "ms-settings";
 /** What was said to the backend about the typing, in the order it was said. */
