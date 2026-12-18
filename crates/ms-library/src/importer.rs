@@ -1473,8 +1473,8 @@ mod tests {
             true,
         );
 
-        // `<app data>/MegaSoundboard/Sounds`, the folder the fork falls back to.
-        let default = dir.path().join("MegaSoundboard").join("Sounds");
+        // `<app data>/SoundHotkeys/Sounds`, the folder the fork falls back to.
+        let default = dir.path().join("SoundHotkeys").join("Sounds");
         assert_eq!(storage.default_sounds_dir(), default);
         assert_eq!(read(&default.join("clip.mp3")), "clip");
         assert!(!source.exists());

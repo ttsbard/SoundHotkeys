@@ -16,11 +16,11 @@ Assign a shortcut to a clip or a whole group. Minimize SoundHotkeys to the tray 
 
 [Windows builds](https://github.com/ttsbard/SoundHotkeys/releases) · [Build from source](docs/en/build.md) · [User guide](docs/en/guide.md) · [Profiles and troubleshooting](docs/en/profile.md)
 
-If no installer is listed yet, use the build instructions. **Coming from Mega Soundboard?** Close it and [back up your profile](docs/en/profile.md) before the first launch. Both applications use the same folder.
+If no installer is listed yet, use the build instructions. See [profile and backup](docs/en/profile.md).
 
 ### Origins and license
 
-[Tom4nt’s Mega Soundboard](https://github.com/Tom4nt/Mega-Soundboard) v0.8.0 provided the starting point. The [Electron fork](https://github.com/alksef/Mega-Soundboard) served as an alpha test for group playback, saved progress and changes to the library. SoundHotkeys ports that work to Rust and Tauri, adapting the TypeScript interface and resources.
+The interface and some playback controls were inspired by [Mega Soundboard](https://github.com/Tom4nt/Mega-Soundboard). Adding sound groups required substantial changes to the library and playback logic. SoundHotkeys builds on that work with group playback modes, saved progress and linked folders.
 
 SoundHotkeys is licensed under [GNU GPL v3 only](LICENSE). The original MIT notices and font credits are in [LICENSES](LICENSES/NOTICE.txt).
 
@@ -36,10 +36,10 @@ SoundHotkeys is licensed under [GNU GPL v3 only](LICENSE). The original MIT noti
 
 [Сборки для Windows](https://github.com/ttsbard/SoundHotkeys/releases) · [Сборка из исходников](docs/ru/build.md) · [Руководство](docs/ru/guide.md) · [Профиль и решение проблем](docs/ru/profile.md)
 
-Если установщика ещё нет, воспользуйтесь инструкцией по сборке. **Переходите с Mega Soundboard?** Закройте его и [сохраните копию профиля](docs/ru/profile.md) до первого запуска. Обе программы используют одну папку.
+Если установщика ещё нет, воспользуйтесь инструкцией по сборке. Подробнее о [профиле и резервных копиях](docs/ru/profile.md).
 
 ### История и лицензия
 
-За основу взят [Mega Soundboard от Tom4nt](https://github.com/Tom4nt/Mega-Soundboard) версии 0.8.0. Сначала в [форке на Electron](https://github.com/alksef/Mega-Soundboard) прошли альфа-тестирование новые режимы групп, сохранение прогресса и доработки библиотеки. Затем логику перенесли на Rust и Tauri, адаптировав интерфейс на TypeScript и ресурсы форка.
+На интерфейс и часть механики воспроизведения повлиял [Mega Soundboard](https://github.com/Tom4nt/Mega-Soundboard). Чтобы добавить группы звуков, пришлось существенно переработать библиотеку и логику воспроизведения. В SoundHotkeys появились собственные режимы проигрывания групп, сохранение прогресса и синхронизация панелей с папками.
 
 SoundHotkeys распространяется по [GNU GPL только версии 3](LICENSE). Исходные уведомления MIT и сведения о шрифтах сохранены в [LICENSES](LICENSES/NOTICE.txt).

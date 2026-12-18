@@ -45,7 +45,7 @@ describe("a window saved in Russian", () => {
 		expect(textOf("ms-soundlist .groups-section .section-title")).toBe("Группы (3)");
 		// The markup of the page was translated after it was hydrated, not before.
 		expect(all("ms-titlebar button").map(button => button.getAttribute("aria-label")))
-			.toEqual(["О программе SoundHotkeys v0.1.0", "Закрыть", "Свернуть"]);
+			.toEqual(["Закрыть", "Свернуть"]);
 		expect(textOf("#button-openSettings span")).toBe("Настройки");
 		expect(textOf("#button-quitApp span")).toBe("Выход");
 		expect(textOf("#quicksettings .label")).toBe("Быстрые настройки");

@@ -9,6 +9,7 @@ import {
 	WindowState
 } from "./interfaces";
 import { IBaseData, IGroupProgressView, ISettingsData, ISoundboardData, PlaybackEvent, UuidHierarchyData } from "./models/dataInterfaces";
+import type { UpdateInstallProgressDto, UpdateStatusDto } from "./updates";
 
 /** The events the backend sends to the UI. Every member is an event name of `AppEvent` in
  * `crates/ms-core/src/ports.rs`, spelled the same, and carries the same payload. */
@@ -36,6 +37,13 @@ class ConcreteEvents {
 	 * holds that is not saved is to be saved now, and `flushCompleted` said when it is, with
 	 * the number this carries. */
 	flushRequested: ExposedEvent<number> | null = null;
+
+	// The update checks and the in-app installation. Both are emitted straight from the
+	// Tauri handle, not through the channel of the core.
+	/** The whole update state, after every completed check and probe. */
+	updateStatusChanged: ExposedEvent<UpdateStatusDto> | null = null;
+	/** The progress of the installation: its stage, and where the download is. */
+	updateInstallProgress: ExposedEvent<UpdateInstallProgressDto> | null = null;
 
 	// Audio
 	/** The copies of a launch, with their instance ids. The audio is played by the backend:

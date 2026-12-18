@@ -81,5 +81,38 @@ pub fn init(
     } else {
         window::show(handle);
     }
+
+    // The update checks (`updates/`): the scheduler starts once the shell is
+    // up — whether this start has a window or sits in the tray — and runs
+    // its startup pass after its settle delay, on its own.
+    let shell_app = handle.state::<AppState>().0.clone();
+    let updates_state = handle
+        .state::<Arc<crate::updates::UpdatesState>>()
+        .inner()
+        .clone();
+    let update_store = handle
+        .state::<Arc<crate::updates::state::UpdateStateStore>>()
+        .inner()
+        .clone();
+    let install_state = handle
+        .state::<Arc<crate::updates::install::InstallState>>()
+        .inner()
+        .clone();
+    let updates_shutdown = handle
+        .state::<crate::updates::UpdatesShutdown>()
+        .inner()
+        .0
+        .clone();
+    crate::updates::spawn_update_scheduler(
+        handle.app_handle().clone(),
+        crate::updates::app_settings_source(&shell_app),
+        update_store,
+        updates_state.clone(),
+        install_state,
+        updates_shutdown,
+    );
+    // The shell is up: the scheduler may run its delayed startup pass. Said
+    // once; a second saying changes nothing.
+    updates_state.mark_startup_ready();
     Ok(())
 }

@@ -68,12 +68,14 @@ describe("the block of starting and window behavior", () => {
 		// The lists of the form: the language, the theme, the two devices, and the two of the
 		// block. The three togglers: the launch with Windows, a start minimized with it, and
 		// the keybinds of the release.
-		expect(all(`${form} ms-dropdown`)).toHaveLength(6);
+		expect(all(`${form} ms-dropdown`)).toHaveLength(7);
 		expect(startTogglers()).toHaveLength(2);
 		expect(labels()).toEqual([
 			"Run at Windows sign-in",
 			"Start minimized to the tray",
 			"Process keybinds only on key release",
+			"Check at startup",
+			"Check periodically",
 		]);
 		// A new profile: neither way of starting with Windows is on, the "−" stays on the
 		// taskbar, the × leaves the application in its tray.
@@ -92,6 +94,8 @@ describe("the block of starting and window behavior", () => {
 			"Запускать при входе в Windows",
 			"Запускать свёрнутым в трей",
 			"Обрабатывать хоткеи только при отпускании клавиш",
+			"Проверять при запуске",
+			"Проверять периодически",
 		]);
 		expect(shown(minimizeDropdown())).toBe("На панель задач");
 		expect(shown(closeDropdown())).toBe("Скрыть в трей");

@@ -14,6 +14,7 @@ import type { Events } from "../shared/ipcEvents";
 import type {
 	AudioDeviceInfo, IGroupData, ISettingsData, ISoundData, ISoundboardData, IUnfinishedImport,
 } from "../shared/models/dataInterfaces";
+import type { UpdateInstallProgressDto, UpdateStatusDto } from "../shared/updates";
 import { describeCommandError } from "../ipc/commandError";
 
 export type Invoke = (command: string, args?: Record<string, unknown>) => Promise<unknown>;
@@ -88,6 +89,13 @@ export const commandNames = {
 	stop: "stop",
 	stopAll: "stop_all",
 	seek: "seek",
+	updatesGetStatus: "updates_get_status",
+	updatesCheckNow: "updates_check_now",
+	updatesSetSchedule: "updates_set_schedule",
+	updatesDismiss: "updates_dismiss",
+	updatesInstallStart: "updates_install_start",
+	updatesInstallCancel: "updates_install_cancel",
+	openRelease: "open_release",
 } as const satisfies Record<keyof CommandActions, string>;
 
 /** The commands that load the window. No element calls them, so they are not in `Actions`. */
@@ -105,6 +113,7 @@ export const backendEvents = [
 	"playablesAdded", "playableChanged", "playableRemoved", "soundsAddFailed", "groupProgressChanged",
 	"soundboardAdded", "soundboardChanged", "soundboardRemoved", "containerSorted",
 	"keyRecordingProgress", "currentSoundboardChanged", "flushRequested",
+	"updateStatusChanged", "updateInstallProgress",
 	"play", "stop", "playing", "notPlaying", "playError", "playbackEvent",
 ] as const satisfies readonly (keyof Events)[];
 
@@ -191,5 +200,16 @@ export function createCommandActions(invoke: Invoke): CommandActions {
 		stop: uuid => fire(names.stop, { uuid }),
 		stopAll: () => fire(names.stopAll),
 		seek: (instanceId, positionMs) => fire(names.seek, { instanceId, positionMs }),
+
+		updatesGetStatus: () => call<UpdateStatusDto>(names.updatesGetStatus),
+		updatesCheckNow: () => call<UpdateStatusDto>(names.updatesCheckNow),
+		// What the change leaves out the backend keeps: the keys the caller names are the ones
+		// the command takes, and an absent one arrives as `None` on the Rust side.
+		updatesSetSchedule: change => call<UpdateStatusDto>(names.updatesSetSchedule, { ...change }),
+		updatesDismiss: version => call<UpdateStatusDto>(names.updatesDismiss, { version }),
+		updatesInstallStart: () => call<UpdateInstallProgressDto>(names.updatesInstallStart),
+		updatesInstallCancel: () => call<UpdateInstallProgressDto | null>(names.updatesInstallCancel),
+
+		openRelease: url => call<void>(names.openRelease, { url }),
 	};
 }

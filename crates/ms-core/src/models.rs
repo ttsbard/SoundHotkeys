@@ -1,7 +1,7 @@
 //! Data models and their JSON formats.
 //!
 //! The types mirror `src/shared/models/dataInterfaces.ts`, `src/shared/quickActions.ts` and
-//! `src/shared/interfaces.ts` of `Mega-Soundboard-fork` 2.0.
+//! `src/shared/interfaces.ts` of `the Electron fork` 2.0.
 //!
 //! # JSON compatibility
 //!
@@ -533,6 +533,101 @@ pub const DEFAULT_ZOOM: f64 = 1.0;
 pub const MIN_ZOOM: f64 = 0.2;
 pub const MAX_ZOOM: f64 = 2.0;
 
+/// The least and the greatest interval of the periodic update check, in days
+/// (`docs/roadmaps/09-updates.md`).
+pub const UPDATES_MIN_INTERVAL_DAYS: u32 = 1;
+pub const UPDATES_MAX_INTERVAL_DAYS: u32 = 7;
+
+/// A release the last update check found: one shape for the answer of the
+/// `updates_get_status` command and for the copy in
+/// `<app data>/SoundHotkeys/updates/state.json`, so the window restores it
+/// after a restart. The notes are plain text already: control characters are
+/// dropped and the length is capped before one of these is made.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateRelease {
+    /// The version of the release without a leading `v`, readable as SemVer.
+    pub version: String,
+    /// The title of the release, as GitHub announces it.
+    pub name: Option<String>,
+    /// What the release says, as plain text the window shows read-only.
+    pub notes: String,
+    /// The page of the release on github.com.
+    pub url: String,
+    /// When GitHub published the release, RFC3339.
+    pub published_at: Option<String>,
+}
+
+fn default_updates_startup_check_enabled() -> bool {
+    true
+}
+
+fn default_updates_periodic_check_enabled() -> bool {
+    false
+}
+
+fn default_updates_check_interval_days() -> u32 {
+    UPDATES_MIN_INTERVAL_DAYS
+}
+
+/// The schedule of the update checks (`docs/roadmaps/09-updates.md`, stage 2):
+/// the two switches and the interval alone. What the checks found — the last
+/// release, the times and the code of the last attempt, the hidden version —
+/// lives in `<app data>/SoundHotkeys/updates/state.json` instead, so a check
+/// never rewrites `Settings.json`. A profile of an older version has no
+/// `updates` section: one check at startup, none periodic, a one-day interval.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateSettings {
+    /// One check when the process starts, whatever a window does then.
+    pub startup_check_enabled: bool,
+    /// A check when the interval has passed, while the application is up —
+    /// window or tray.
+    pub periodic_check_enabled: bool,
+    /// The days between the periodic checks (1..=7).
+    pub check_interval_days: u32,
+}
+
+impl Default for UpdateSettings {
+    fn default() -> Self {
+        Self {
+            startup_check_enabled: default_updates_startup_check_enabled(),
+            periodic_check_enabled: default_updates_periodic_check_enabled(),
+            check_interval_days: default_updates_check_interval_days(),
+        }
+    }
+}
+
+impl UpdateSettings {
+    /// The interval brought into 1..=7: what a schedule asks for is kept inside the
+    /// range the slider of the window offers.
+    pub fn clamp_interval_days(days: u32) -> u32 {
+        days.clamp(UPDATES_MIN_INTERVAL_DAYS, UPDATES_MAX_INTERVAL_DAYS)
+    }
+
+    /// The `updates` section of a profile, as every setting is read: a field
+    /// that is missing, `null` or of the wrong type is its default, and an
+    /// interval outside the range is brought to the nearest end.
+    pub fn from_json(data: &Map<String, Value>) -> Self {
+        Self {
+            startup_check_enabled: data
+                .get("startupCheckEnabled")
+                .and_then(Value::as_bool)
+                .unwrap_or_else(default_updates_startup_check_enabled),
+            periodic_check_enabled: data
+                .get("periodicCheckEnabled")
+                .and_then(Value::as_bool)
+                .unwrap_or_else(default_updates_periodic_check_enabled),
+            check_interval_days: data
+                .get("checkIntervalDays")
+                .and_then(Value::as_u64)
+                .map_or_else(default_updates_check_interval_days, |days| {
+                    Self::clamp_interval_days(u32::try_from(days).unwrap_or(u32::MAX))
+                }),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SettingsData {
@@ -597,6 +692,9 @@ pub struct SettingsData {
         skip_serializing_if = "is_default_zoom"
     )]
     pub zoom_factor: f64,
+    /// The schedule of the update checks. A profile of an older version has
+    /// none of it: one check at startup, none periodic, a one-day interval.
+    pub updates: UpdateSettings,
 }
 
 impl Default for SettingsData {
@@ -629,6 +727,7 @@ impl Default for SettingsData {
             locale: Locale::default(),
             theme: Theme::default(),
             zoom_factor: DEFAULT_ZOOM,
+            updates: UpdateSettings::default(),
         }
     }
 }
@@ -726,6 +825,8 @@ impl SettingsData {
             locale: Locale::parse(string(data, "locale")),
             theme: Theme::parse(string(data, "theme")),
             zoom_factor: number(data, "zoomFactor").map_or(DEFAULT_ZOOM, zoom_in_range),
+            updates: object(data, "updates")
+                .map_or_else(UpdateSettings::default, UpdateSettings::from_json),
         }
     }
 }
@@ -1610,6 +1711,7 @@ mod tests {
                 locale: Locale::En,
                 theme: Theme::Dark,
                 zoom_factor: 1.0,
+                updates: UpdateSettings::default(),
             }
         );
         assert!(settings.action_is_on(ActionName::ToggleSoundLooping));
@@ -1670,11 +1772,9 @@ mod tests {
         );
         let settings: SettingsData = serde_json::from_str(&zoomed).unwrap();
         assert_eq!(settings.zoom_factor, 1.5);
-        // Saved last, like the fields that came after the fork's; a number as JavaScript
-        // prints it.
-        assert!(to_pretty_json(&settings)
-            .trim_end()
-            .ends_with("\"zoomFactor\": 1.5\n}"));
+        // Saved as a number JavaScript prints it, before the updates schedule
+        // that came with the updates road map 09.
+        assert!(to_pretty_json(&settings).contains("\"zoomFactor\": 1.5"));
 
         // One outside the range of the window is brought to its nearest end, and what is no
         // number is 100%.
@@ -1691,12 +1791,17 @@ mod tests {
 
     #[test]
     fn settings_without_locale_are_english() {
+        // The schedule of the update checks, saved after the fields the fork
+        // had, with the defaults of a profile that never named it.
+        const UPDATES_TAIL: &str = ",\n    \"updates\": {\n        \"startupCheckEnabled\": true,\n        \"periodicCheckEnabled\": false,\n        \"checkIntervalDays\": 1\n    }\n}";
+
         let settings: SettingsData = serde_json::from_str(SETTINGS_JSON).unwrap();
         assert_eq!(settings.locale, Locale::En);
         assert_eq!(settings.theme, Theme::Dark);
 
         // Saving translates `minToTray` into the two settings that replaced it, adds the
-        // locale and the theme fields, last, and changes nothing else.
+        // locale and the theme fields, and the updates schedule after them, and changes
+        // nothing else.
         let translated = SETTINGS_JSON.replace(
             "    \"minToTray\": false,\n",
             "    \"closeAction\": \"exit\",\n    \"minimizeToTaskbar\": true,\n",
@@ -1704,13 +1809,13 @@ mod tests {
         let end = translated.trim_end().strip_suffix('}').unwrap().trim_end();
         assert_eq!(
             to_pretty_json(&settings),
-            format!("{end},\n    \"locale\": \"en\",\n    \"theme\": \"dark\"\n}}")
+            format!("{end},\n    \"locale\": \"en\",\n    \"theme\": \"dark\"{UPDATES_TAIL}")
         );
 
         // A profile of this version comes out byte for byte as it went in.
         let russian = translated.replace(
             "\n}",
-            ",\n    \"locale\": \"ru\",\n    \"theme\": \"light\"\n}",
+            &format!(",\n    \"locale\": \"ru\",\n    \"theme\": \"light\"{UPDATES_TAIL}"),
         );
         let settings: SettingsData = serde_json::from_str(&russian).unwrap();
         assert_eq!(settings.locale, Locale::Ru);

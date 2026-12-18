@@ -1,5 +1,6 @@
 import { IDevice, IPlayableArgs, Optional } from "../interfaces";
 import { ActionName } from "../quickActions";
+import type { UpdateSettings } from "../updates";
 
 export interface IBaseData {
 	uuid: string;
@@ -139,6 +140,10 @@ export interface ISettingsData {
 	 * 100%. Saved like any other setting, so that the window is made again with it — from the
 	 * tray, or after a start. */
 	zoomFactor?: number,
+	/** The schedule of the update checks (`docs/roadmaps/09-updates.md`). A profile saved
+	 * without it has the defaults: one check at startup, none periodic, a one-day interval.
+	 * The section is sent whole on every save of it. */
+	updates: UpdateSettings,
 }
 
 export type OptionalSettings = Optional<ISettingsData>;

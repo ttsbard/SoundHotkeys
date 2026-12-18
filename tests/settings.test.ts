@@ -89,7 +89,7 @@ describe("the settings tab", () => {
 		expect(textOf(`${form} .settings-header h1`)).toBe("Settings");
 		expect(textOf(`${form} .settings-back span`)).toBe("Back to the soundboard");
 	expect(all(`${form} .settings-section-title`).map(title => title.textContent))
-		.toEqual(["Language and theme", "Audio Devices", "Hotkeys", "Startup and window behavior", "Sound location", "Zoom factor"]);
+		.toEqual(["Language and theme", "Audio Devices", "Hotkeys", "Startup and window behavior", "Sound location", "Zoom factor", "Updates"]);
 		// There is nothing to save with: every change saves itself, and the form has no footer.
 		expect(document.querySelector(`${form} .settings-footer`)).toBeNull();
 		expect(all("button", one(form)).map(button => button.textContent)).not.toContain("Save");
@@ -113,16 +113,18 @@ describe("the settings tab", () => {
 		// What starting with Windows is, and what the two buttons of the title bar do: two
 		// flags of the starting, and a list each of the buttons. Starting with Windows is off,
 		// and so is a start minimized with it.
-		expect(all(`${form} ms-dropdown`)).toHaveLength(6);
+		expect(all(`${form} ms-dropdown`)).toHaveLength(7);
 		expect(selected(nth(`${form} ms-dropdown`, 4))).toBe("On the taskbar");
 		expect(options(nth(`${form} ms-dropdown`, 4))).toEqual(["On the taskbar", "Hide in the tray"]);
 		expect(selected(nth(`${form} ms-dropdown`, 5))).toBe("Hide in the tray");
 		expect(options(nth(`${form} ms-dropdown`, 5))).toEqual(["Hide in the tray", "Quit"]);
-		expect(togglers().map(isOn)).toEqual([false, false, false]);
+		expect(togglers().map(isOn)).toEqual([false, false, false, true, false]);
 		expect(all(`${form} .toggler-label`, one(form)).map(label => label.textContent)).toEqual([
 			"Run at Windows sign-in",
 			"Start minimized to the tray",
 			"Process keybinds only on key release",
+			"Check at startup",
+			"Check periodically",
 		]);
 		expect(sliders().map(sliderValue)).toEqual([0.8, 1, 1]);
 		// One whole phrase per hotkey: nothing is combined with a translated prefix.
@@ -131,17 +133,20 @@ describe("the settings tab", () => {
 			"Main device", "Main device volume", "Secondary device", "Secondary device volume",
 			"Stop all sounds", "Play random sound", "Toggle keybinds", "Toggle sound overlap", "Toggle sound looping",
 			"PTT keys to press",
-			"When minimized", "When closed with ×",
+			"When minimized", "When the close button is clicked",
+			"Check interval",
 		]);
 		expect(recorders().map(keysOf)).toEqual([["Shift", "Z"], [], [], [], [], ["Ctrl", "V"]]);
 		expect(locationInput().value).toBe("C:\\SoundHotkeys\\Sounds");
 		// Under the list of the ×, what hiding in the tray means. The hint of the zoom carries
-		// its keys as elements, never as markup of the message.
+		// its keys as elements, never as markup of the message. The interval of the periodic
+		// update check says what it is for, under its list.
 		const hints = all(`${form} .settings-hint`);
-		expect(hints).toHaveLength(2);
+		expect(hints).toHaveLength(3);
 		expect(hints[0]!.textContent).toBe("While hidden in the tray, SoundHotkeys keeps running in the background: the hotkeys and the sounds keep working. To quit completely, use the tray menu, Alt+F4 or the close of the system.");
 		expect(hints[1]!.textContent).toBe("Use Ctrl + / − to zoom in or out. Ctrl 0 to reset the zoom.");
 		expect(all("kbd", hints[1]!).map(cap => cap.textContent)).toEqual(["Ctrl", "+", "−", "Ctrl", "0"]);
+		expect(hints[2]!.textContent).toBe("How often to look for a new version while the periodic check is on. The interval is kept while the check is off.");
 		// Filling the form is no change: nothing was written for any of it.
 		expect(app.callsTo("saveSettings")).toHaveLength(0);
 	});
@@ -240,7 +245,7 @@ describe("the settings tab", () => {
 		expect(selected(nth(`${form} ms-dropdown`, 3))).toBe("CABLE Input");
 		expect(selected(nth(`${form} ms-dropdown`, 4))).toBe("Скрыть в трей");
 		expect(selected(nth(`${form} ms-dropdown`, 5))).toBe("Завершить работу");
-		expect(togglers().map(isOn)).toEqual([false, false, true]);
+		expect(togglers().map(isOn)).toEqual([false, false, true, true, false]);
 		expect(isDisabled(nth(`${form} ms-toggler`, 1))).toBe(true);
 		expect(app.callsTo("saveSettings")).toHaveLength(7);
 	});

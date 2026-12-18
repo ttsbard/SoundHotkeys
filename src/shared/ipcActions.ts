@@ -1,6 +1,7 @@
 import { IAddSoundsResult, INameNode, IPlayableArgs, KeyRecordingSession, NonOptional, UpdaterState } from "./interfaces";
 import { GroupMode, AudioDeviceInfo, IBaseData, IGroupData, ISettingsData, ISoundData, ISoundboardData, IUnfinishedImport, OptionalSettings } from "./models/dataInterfaces";
 import { ActionName } from "./quickActions";
+import type { UpdateInstallProgressDto, UpdateSettings, UpdateStatusDto } from "./updates";
 
 /** The requests the UI sends to the application. Every member is implemented by the transport
  * (`src/transport.ts`): as a Tauri command in `TauriTransport`, in memory in `MockTransport`. */
@@ -70,6 +71,9 @@ class ConcreteActions {
 
 	openRepo: (() => void) | null = null;
 	openFeedback: (() => void) | null = null;
+	/** Opens the page of a release the update checks found, in the browser: only the release
+	 * pages of this repository are taken. */
+	openRelease: ((url: string) => Promise<void>) | null = null;
 
 	browseSounds: (() => Promise<string[]>) | null = null;
 	browseFolder: (() => Promise<string | undefined>) | null = null;
@@ -101,6 +105,24 @@ class ConcreteActions {
 	stopAll: (() => void) | null = null;
 	/** Moves one launched copy, addressed by the instanceId it was started with, to a position. */
 	seek: ((instanceId: string, positionMs: number) => void) | null = null;
+
+	// The update checks and the in-app installation (`docs/roadmaps/09-updates.md`).
+	/** The whole update state, without starting a check: what the bubble, the About dialog and
+	 * the settings section start from. */
+	updatesGetStatus: (() => Promise<UpdateStatusDto>) | null = null;
+	/** A manual check now: the attempt (time and outcome) is recorded and broadcast. */
+	updatesCheckNow: (() => Promise<UpdateStatusDto>) | null = null;
+	/** Changes the schedule of the checks: what the change names; what it leaves out stays.
+	 * The interval is clamped to 1..=7 days by the backend. */
+	updatesSetSchedule: ((change: Partial<UpdateSettings>) => Promise<UpdateStatusDto>) | null = null;
+	/** Hides the update bubble for one release version, across checks and restarts. */
+	updatesDismiss: ((version: string) => Promise<UpdateStatusDto>) | null = null;
+	/** Starts the install pipeline: check, download, verify, launch. The pipeline runs
+	 * detached; its progress arrives as `updateInstallProgress` events. */
+	updatesInstallStart: (() => Promise<UpdateInstallProgressDto>) | null = null;
+	/** Cancels the running installation while it is still downloading: `null` when nothing
+	 * cancellable is running anymore. */
+	updatesInstallCancel: (() => Promise<UpdateInstallProgressDto | null>) | null = null;
 }
 
 export type Actions = NonOptional<ConcreteActions>;

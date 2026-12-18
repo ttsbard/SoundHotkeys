@@ -340,8 +340,8 @@ mod tests {
         let id = TEST_COUNTER.fetch_add(1, Ordering::SeqCst);
         let suffix = format!("{}-{}", std::process::id(), id);
         (
-            format!("megasoundboard-test-class-{suffix}"),
-            format!("megasoundboard-test-wnd-{suffix}"),
+            format!("soundhotkeys-test-class-{suffix}"),
+            format!("soundhotkeys-test-wnd-{suffix}"),
         )
     }
 
@@ -370,10 +370,10 @@ mod tests {
                 "single_instance::tests::receiver_helper",
                 "--nocapture",
             ])
-            .env("MEGASOUNDBOARD_TEST_CLASS", &class)
-            .env("MEGASOUNDBOARD_TEST_NAME", &name)
-            .env("MEGASOUNDBOARD_TEST_MODE", mode)
-            .env("MEGASOUNDBOARD_TEST_DELAY_MS", delay_ms.to_string())
+            .env("SOUNDHOTKEYS_TEST_CLASS", &class)
+            .env("SOUNDHOTKEYS_TEST_NAME", &name)
+            .env("SOUNDHOTKEYS_TEST_MODE", mode)
+            .env("SOUNDHOTKEYS_TEST_DELAY_MS", delay_ms.to_string())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
@@ -436,12 +436,12 @@ mod tests {
     /// production mutex/window names or user settings.
     #[test]
     fn receiver_helper() {
-        let Ok(class) = std::env::var("MEGASOUNDBOARD_TEST_CLASS") else {
+        let Ok(class) = std::env::var("SOUNDHOTKEYS_TEST_CLASS") else {
             return;
         };
-        let name = std::env::var("MEGASOUNDBOARD_TEST_NAME").expect("MEGASOUNDBOARD_TEST_NAME");
-        let mode = std::env::var("MEGASOUNDBOARD_TEST_MODE").unwrap_or_default();
-        let delay_ms: u32 = std::env::var("MEGASOUNDBOARD_TEST_DELAY_MS")
+        let name = std::env::var("SOUNDHOTKEYS_TEST_NAME").expect("SOUNDHOTKEYS_TEST_NAME");
+        let mode = std::env::var("SOUNDHOTKEYS_TEST_MODE").unwrap_or_default();
+        let delay_ms: u32 = std::env::var("SOUNDHOTKEYS_TEST_DELAY_MS")
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or(0);

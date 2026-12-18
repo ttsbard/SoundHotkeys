@@ -4,7 +4,7 @@
 
 ## Play a clip from another window
 
-1. Run the installer from [Releases](https://github.com/ttsbard/SoundHotkeys/releases) or [build from source](build.md). If you used Mega Soundboard, [back up your profile](profile.md) first.
+1. Run the installer from [Releases](https://github.com/ttsbard/SoundHotkeys/releases) or [build from source](build.md).
 2. Open **Settings → Audio Devices**. Choose headphones as the main device and leave the secondary device at **None** for this test.
 3. Select a board on the left or choose **Add Soundboard**. Use **Add sounds** to select one short MP3, WAV or OGG clip. Leave **Move sound** off and click **Add**.
 4. Click **▶** on the clip's card to listen, and **■** (or the middle mouse button) to stop. Click the name or the shortcut on the card to open its editor: click **Assign** in the hotkey field and press a combination such as Ctrl + Alt + 1. The field takes the combination in as soon as every key is released. Click **Save**. Right-click the card, or its **⋮** button, for the rest: **Edit**, **Duplicate**, **Move**, **Show in Explorer** and **Delete**. Deleting asks for a confirmation first: the record leaves the application and the audio file on disk stays where it is, and a cancel or an Escape leaves the board untouched. Dragging a card rearranges the board without opening the editor.
@@ -37,3 +37,11 @@ For long lines, select **Skip While Playing** to ignore another press during pla
 3. Adjust the two volumes separately. To send your voice as well, mix your microphone with the app output. The cable only carries audio routed into it.
 
 For push-to-talk, set **Settings → PTT keys to press** to the shortcut used by your chat app. Test in a private channel first.
+
+## Keep SoundHotkeys up to date
+
+SoundHotkeys checks [GitHub Releases](https://github.com/ttsbard/SoundHotkeys/releases) for a new version. When one is found, a bubble under the title bar says **Version X.Y.Z is available**: **Details** opens **About**, where the release and its notes are, and **×** hides the bubble for that version — it comes back when a newer one is out.
+
+In **About**, **Check for updates** asks GitHub right away and shows when the last check ran. What came of it is said in one place: **You are running the latest version**, a calm line when the check failed, or the release itself with **On GitHub** and its notes. When the application was installed by its installer, the release card offers **Update**: the installer is downloaded into the system temporary folder, its signature is verified against the key the application was built with, and it starts on its own. The progress dialog shows the stage and the size of the download; **Cancel** works while it is still downloading, and once the signature is verified the application closes and the installer takes over. A build that was not installed keeps the GitHub route: it has no key of its own to verify with.
+
+In **Settings → Updates**, the checks are set: **Check at startup** runs one check when the application starts (on by default), and **Check periodically** looks again every few days — the selector under it, active while the check is on, sets the interval from 1 to 7 days. A failed check is never retried on its own: the next one runs at startup, when you ask for it, or when the interval passes.

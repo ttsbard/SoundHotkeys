@@ -12,11 +12,20 @@
 </head>
 
 <body class="focused">
-	<!-- The name of the application is not translated. The icon of the application says
-		«About», as the button at the foot of the sidebar does. -->
-	<ms-titlebar id="tb" main="SoundHotkeys">
-		<button type="button" id="logo"></button>
+	<ms-titlebar id="tb">
+		<img id="logo" src="/src/res/img/icon.svg" alt="" draggable="false" />
 	</ms-titlebar>
+
+	<!-- A new version is out: said here until it is dismissed for its version
+		(`docs/roadmaps/09-updates.md`). -->
+	<div id="update-bubble" class="update-bubble" role="status" hidden>
+		<i class="update-bubble-icon" aria-hidden="true">download</i>
+		<span id="update-bubble-text"></span>
+		<div class="update-bubble-actions">
+			<button type="button" id="update-bubble-details"></button>
+			<button type="button" id="update-bubble-close" aria-label="">×</button>
+		</div>
+	</div>
 
 	<!-- Main window body -->
 	<div id="content">

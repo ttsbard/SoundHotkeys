@@ -1835,7 +1835,7 @@ fn a_damaged_file_costs_what_it_held_and_is_left_with_a_copy_next_to_it() {
     else {
         panic!("the file was not backed up: {:?}", problem.kind);
     };
-    assert_eq!(backup.file_name().unwrap(), "Settings.json.corrupt-1.bak");
+    assert_eq!(backup.file_name().unwrap(), "settings.json.corrupt-1.bak");
     assert_eq!(std::fs::read(backup).unwrap(), b"{ not json");
     assert_eq!(
         std::fs::read(storage.settings_path()).unwrap(),
@@ -1894,10 +1894,10 @@ fn a_profile_of_the_fork_is_copied_once_before_the_migration_sees_it() {
     std::fs::write(storage.playback_state_path(), playback_state).unwrap();
     let settings_bak = storage
         .settings_path()
-        .with_file_name("Settings.json.pre-migration.bak");
+        .with_file_name("settings.json.pre-migration.bak");
     let soundboards_bak = storage
         .soundboards_path()
-        .with_file_name("Soundboards.json.pre-migration.bak");
+        .with_file_name("soundboards.json.pre-migration.bak");
     let playback_state_bak = storage
         .playback_state_path()
         .with_file_name("PlaybackState.json.pre-migration.bak");
@@ -1930,7 +1930,7 @@ fn a_profile_of_the_fork_is_copied_once_before_the_migration_sees_it() {
     let fresh = Storage::new(dir.path().join("fresh"));
     std::fs::create_dir_all(fresh.dir()).unwrap();
     load_profile(&fresh);
-    assert!(!fresh.dir().join("Settings.json.pre-migration.bak").exists());
+    assert!(!fresh.dir().join("settings.json.pre-migration.bak").exists());
     assert!(fresh
         .soundboards_path()
         .with_file_name(".rust-migrated")
@@ -1949,7 +1949,7 @@ fn a_backup_that_cannot_be_made_keeps_the_profile_as_it_is_until_it_can() {
     std::fs::write(storage.playback_state_path(), b"{}").unwrap();
     let soundboards_bak = storage
         .soundboards_path()
-        .with_file_name("Soundboards.json.pre-migration.bak");
+        .with_file_name("soundboards.json.pre-migration.bak");
     let marker = storage.soundboards_path().with_file_name(".rust-migrated");
     // In the way of the copy: a folder of that name.
     std::fs::create_dir(&soundboards_bak).unwrap();
@@ -2006,10 +2006,10 @@ fn a_backup_that_differs_from_the_file_is_kept_and_the_copy_is_made_beside_it() 
     std::fs::write(storage.playback_state_path(), b"{}").unwrap();
     let soundboards_bak = storage
         .soundboards_path()
-        .with_file_name("Soundboards.json.pre-migration.bak");
+        .with_file_name("soundboards.json.pre-migration.bak");
     let numbered_bak = storage
         .soundboards_path()
-        .with_file_name("Soundboards.json.pre-migration-1.bak");
+        .with_file_name("soundboards.json.pre-migration-1.bak");
     let marker = storage.soundboards_path().with_file_name(".rust-migrated");
     // As long as the file, but not what the file holds: what an interrupted copy left.
     let zeros = vec![0u8; legacy.len()];
@@ -2034,7 +2034,7 @@ fn a_backup_that_differs_from_the_file_is_kept_and_the_copy_is_made_beside_it() 
     assert_eq!(std::fs::read(&numbered_bak).unwrap(), legacy);
     assert!(!storage
         .soundboards_path()
-        .with_file_name("Soundboards.json.pre-migration-2.bak")
+        .with_file_name("soundboards.json.pre-migration-2.bak")
         .exists());
 }
 
@@ -2049,7 +2049,7 @@ fn a_backup_that_holds_what_the_file_holds_is_taken_for_the_copy() {
     std::fs::write(storage.playback_state_path(), b"{}").unwrap();
     let soundboards_bak = storage
         .soundboards_path()
-        .with_file_name("Soundboards.json.pre-migration.bak");
+        .with_file_name("soundboards.json.pre-migration.bak");
     let marker = storage.soundboards_path().with_file_name(".rust-migrated");
     std::fs::write(&soundboards_bak, legacy).unwrap();
 
@@ -2064,7 +2064,7 @@ fn a_backup_that_holds_what_the_file_holds_is_taken_for_the_copy() {
     assert_eq!(std::fs::read(&soundboards_bak).unwrap(), legacy);
     assert!(!storage
         .soundboards_path()
-        .with_file_name("Soundboards.json.pre-migration-1.bak")
+        .with_file_name("soundboards.json.pre-migration-1.bak")
         .exists());
     assert_ne!(std::fs::read(storage.soundboards_path()).unwrap(), legacy);
     assert!(marker.exists());
@@ -2494,7 +2494,7 @@ mod mechanism_regression {
         let source = storage.soundboards_path();
         let data = br#"{"soundboards":[{"name":"Old","sounds":[]}]}"#;
         fs::write(&source, data).unwrap();
-        let bak = source.with_file_name("Soundboards.json.pre-migration.bak");
+        let bak = source.with_file_name("soundboards.json.pre-migration.bak");
         fs::create_dir(&bak).unwrap();
         let p = load_profile(&storage);
         assert!(p.backup_blocked && !storage.dir().join(".rust-migrated").exists());
@@ -2511,7 +2511,7 @@ mod mechanism_regression {
         let source = storage.soundboards_path();
         let data = br#"{"soundboards":[{"name":"Old","sounds":[]}]}"#;
         fs::write(&source, data).unwrap();
-        let bak = source.with_file_name("Soundboards.json.pre-migration.bak");
+        let bak = source.with_file_name("soundboards.json.pre-migration.bak");
         fs::write(&bak, vec![0; data.len()]).unwrap();
         let p = load_profile(&storage);
         let protected = fs::read_dir(storage.dir())

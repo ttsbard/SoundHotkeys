@@ -1,8 +1,7 @@
 /**
  * The titlebar: the window is dragged by a press that is not a command, the double click of
  * it does nothing — the window is never maximized from the titlebar — and the commands are
- * close and minimize only. The icon of the application says «About» and is wired in the
- * About tests.
+ * close and minimize only.
  */
 
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -29,28 +28,25 @@ const commands = (): HTMLElement[] => all<HTMLElement>("ms-titlebar button")
 describe("the titlebar", () => {
 	test("a press drags the window: the transport is asked to start the native move", () => {
 		app.clearHistory();
-		// On the name of the application, and on what of the titlebar is its own.
-		press(one("ms-titlebar span"));
 		press(one("ms-titlebar"));
-		expect(dragged()).toBe(2);
+		expect(dragged()).toBe(1);
 	});
 
 	test("a double click does nothing: the window is not maximized from the titlebar", () => {
 		app.clearHistory();
-		press(one("ms-titlebar span"), 1);
+		press(one("ms-titlebar"), 1);
 		// The second press of a double click is what Tauri's drag region maximizes by; there
 		// is no drag region for it to hear.
-		press(one("ms-titlebar span"), 2);
+		press(one("ms-titlebar"), 2);
 		expect(document.querySelector("[data-tauri-drag-region]")).toBeNull();
 		expect(dragged()).toBe(1);
 	});
 
-	test("a press on a command or on the icon never drags", () => {
+	test("a press on a command never drags", () => {
 		app.clearHistory();
 		expect(commands()).toHaveLength(2);
 		press(commands()[0]!);
 		press(commands()[1]!);
-		press(one("#logo"));
 		expect(dragged()).toBe(0);
 	});
 

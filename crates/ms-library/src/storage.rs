@@ -1,4 +1,4 @@
-//! The three JSON files of the application, under `<app data>/MegaSoundboard`, read and written
+//! The three JSON files of the application, under `<app data>/SoundHotkeys`, read and written
 //! the way `dataAccess.ts` does it.
 //!
 //! A file is saved whole or not at all ([`crate::persistence`]), and the saves of one file land
@@ -25,22 +25,22 @@ use uuid::Uuid;
 use crate::persistence::{config_write_lock, write_json_atomically};
 
 /// The file name of the settings.
-pub const SETTINGS_FILE: &str = "Settings.json";
+pub const SETTINGS_FILE: &str = "settings.json";
 /// The file name of the soundboards.
-pub const SOUNDBOARDS_FILE: &str = "Soundboards.json";
+pub const SOUNDBOARDS_FILE: &str = "soundboards.json";
 /// The file name of the playback progress.
 pub const PLAYBACK_STATE_FILE: &str = "PlaybackState.json";
 /// The file name of the remembered import operations.
 pub const IMPORT_OPERATIONS_FILE: &str = "ImportOperations.json";
 
 /// The folder of the profile inside the app data directory.
-const PROFILE_DIR: &str = "MegaSoundboard";
+const PROFILE_DIR: &str = "SoundHotkeys";
 /// Where imported sounds go when the settings name no folder.
 const SOUNDS_DIR: &str = "Sounds";
 /// What a soundboard that has nothing saved yet is called.
 const DEFAULT_SOUNDBOARD_NAME: &str = "Default";
 
-/// The profile of the application: its three JSON files in `<app data>/MegaSoundboard`.
+/// The profile of the application: its three JSON files in `<app data>/SoundHotkeys`.
 #[derive(Debug, Clone)]
 pub struct Storage {
     dir: PathBuf,
@@ -69,7 +69,7 @@ impl LoadedSoundboards {
 }
 
 impl Storage {
-    /// The profile under `app_data`: `<app_data>/MegaSoundboard`, where the fork keeps it.
+    /// The profile under `app_data`: `<app_data>/SoundHotkeys`.
     pub fn new(app_data: impl AsRef<Path>) -> Self {
         let dir = app_data.as_ref().join(PROFILE_DIR);
         let sounds_dir = dir.join(SOUNDS_DIR);
@@ -81,27 +81,27 @@ impl Storage {
         &self.dir
     }
 
-    /// `<app data>/MegaSoundboard/Settings.json`.
+    /// `<app data>/SoundHotkeys/Settings.json`.
     pub fn settings_path(&self) -> PathBuf {
         self.dir.join(SETTINGS_FILE)
     }
 
-    /// `<app data>/MegaSoundboard/Soundboards.json`.
+    /// `<app data>/SoundHotkeys/Soundboards.json`.
     pub fn soundboards_path(&self) -> PathBuf {
         self.dir.join(SOUNDBOARDS_FILE)
     }
 
-    /// `<app_data>/MegaSoundboard/PlaybackState.json`.
+    /// `<app_data>/SoundHotkeys/PlaybackState.json`.
     pub fn playback_state_path(&self) -> PathBuf {
         self.dir.join(PLAYBACK_STATE_FILE)
     }
 
-    /// `<app_data>/MegaSoundboard/ImportOperations.json`.
+    /// `<app_data>/SoundHotkeys/ImportOperations.json`.
     pub fn import_operations_path(&self) -> PathBuf {
         self.dir.join(IMPORT_OPERATIONS_FILE)
     }
 
-    /// `<app data>/MegaSoundboard/Sounds`: where imported sounds go when the settings name no
+    /// `<app data>/SoundHotkeys/Sounds`: where imported sounds go when the settings name no
     /// folder (`MS.defaultSoundsPath`).
     pub fn default_sounds_dir(&self) -> &Path {
         &self.sounds_dir
@@ -766,7 +766,9 @@ mod tests {
         );
         assert!(text.contains("\"mainDeviceVolume\": 0.5,"), "{text}");
         assert!(
-            text.ends_with("    \"locale\": \"en\",\n    \"theme\": \"dark\"\n}"),
+            text.ends_with(
+                "    \"locale\": \"en\",\n    \"theme\": \"dark\",\n    \"updates\": {\n        \"startupCheckEnabled\": true,\n        \"periodicCheckEnabled\": false,\n        \"checkIntervalDays\": 1\n    }\n}"
+            ),
             "{text}"
         );
         assert_eq!(storage.load_settings().unwrap(), settings);
@@ -815,7 +817,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let storage = Storage::new(dir.path());
         let default = storage.sounds_location(&SettingsData::default());
-        assert_eq!(default, dir.path().join("MegaSoundboard").join("Sounds"));
+        assert_eq!(default, dir.path().join("SoundHotkeys").join("Sounds"));
         assert_eq!(default, storage.default_sounds_dir());
 
         let settings = SettingsData {

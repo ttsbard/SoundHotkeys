@@ -3,14 +3,6 @@ import { bindLanguage, t } from "../../i18n";
 export default class Titlebar extends HTMLElement {
 
 	connectedCallback(): void {
-		// The icon of the application comes with the page. Its press says «About» and opens
-		// the same dialog as the button at the foot of the sidebar: the wiring of it lives in
-		// `src/renderer/index.ts`, which finds the button by its id.
-
-		// The name of the application is not translated.
-		const title = document.createElement("span");
-		title.textContent = this.getAttribute("main") ?? "SoundHotkeys";
-
 		const btnClose = document.createElement("button");
 		const btnMin = document.createElement("button");
 
@@ -25,7 +17,7 @@ export default class Titlebar extends HTMLElement {
 			window.actions.minimize();
 		};
 
-		this.append(title, btnClose, btnMin);
+		this.append(btnClose, btnMin);
 
 		// The commands say what they do in the language of the interface, and can be reached
 		// with the keyboard: no tab index of their own keeps them away, and the label is read

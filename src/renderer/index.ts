@@ -22,6 +22,7 @@ import {
 } from "./elements";
 import { ConfirmModal, MessageModal, MSModal, NewsModal } from "./modals";
 import showSourceCleanupFailures from "./modals/sourceCleanupNotice";
+import { setupUpdateBubble } from "./updateBubble";
 import { presentCommandError } from "../ipc/commandError";
 import * as MessageQueue from "./messageQueue";
 import MSR from "./msr";
@@ -57,7 +58,6 @@ import type { Transport } from "../transport";
 let messageHost!: MessageHost;
 
 //#region Left
-let msbutton!: HTMLButtonElement;
 let soundboardList!: SoundboardList;
 let addSoundboardButton!: HTMLElement;
 let addSoundboardDropArea!: FileDropArea;
@@ -141,12 +141,15 @@ export async function start(transport: Transport): Promise<void> {
 	// anything changed: the markup is translated once here, all the same.
 	applyStaticTranslations();
 	document.documentElement.lang = getLocale();
-	void initLogoTooltip();
 
 	// The copies that go on playing from before this window existed, for the seekbar.
 	MSR.instance.playback.restore(content.playingInstances);
 
 	loadQuickSettings(content.settings);
+
+	// The bubble that says a new version is out, under the title bar
+	// (`docs/roadmaps/09-updates.md`): it follows the checks of the backend on its own.
+	setupUpdateBubble();
 
 	window.events.keybindsStateChanged.addHandler(state => {
 		void playUiSound(state ? "on" : "off");
@@ -252,17 +255,6 @@ async function readLocalization(transport: Transport): Promise<unknown> {
 	return snapshot;
 }
 
-async function initLogoTooltip(): Promise<void> {
-	const version = await window.actions.getVersion();
-	const tooltip = new Tooltip();
-	tooltip.side = "right";
-	bindLanguage(() => {
-		tooltip.tooltipText = t("about.logoTooltip", { version });
-		msbutton.setAttribute("aria-label", tooltip.tooltipText);
-	});
-	tooltip.attach(msbutton);
-}
-
 function updatePlayableListButtons(isLinked: boolean): void {
 	openFolderButton.style.display = isLinked && canOpenFolder ? "" : "none";
 }
@@ -276,7 +268,6 @@ function loadQuickSettings(settings: ISettingsData): void {
 function getElementReferences(): void {
 	messageHost = document.getElementById("message-host") as MessageHost;
 
-	msbutton = document.getElementById("logo") as HTMLButtonElement;
 	soundboardList = document.getElementById("soundboardlist") as unknown as SoundboardList;
 	addSoundboardButton = document.getElementById("button-addSoundboard") as HTMLElement;
 	addSoundboardDropArea = document.getElementById("droparea-addSoundboard") as unknown as FileDropArea;
@@ -297,7 +288,6 @@ function getElementReferences(): void {
 	settingsForm = document.getElementById("settings") as unknown as SettingsForm;
 }
 
-/** Both entries of «About»: the logo in the titlebar and the button at the foot of the sidebar. */
 function openAboutModal(): void {
 	void new MSModal().open();
 }
@@ -318,8 +308,6 @@ function addElementListeners(): void {
 		else if (ev.ctrlKey && ev.key == "-") window.actions.zoomIncrement(-0.1);
 		else if (ev.ctrlKey && ev.key == "0") window.actions.zoomReset();
 	});
-
-	msbutton.addEventListener("click", openAboutModal);
 
 	addSoundboardButton.addEventListener("click", () => {
 		void Actions.addSoundboard();

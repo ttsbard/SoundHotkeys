@@ -73,6 +73,20 @@ pub mod command {
     pub const STOP: &str = "stop";
     pub const STOP_ALL: &str = "stop_all";
     pub const SEEK: &str = "seek";
+    /// The update state whole, without starting a check.
+    pub const UPDATES_GET_STATUS: &str = "updates_get_status";
+    /// A manual check now.
+    pub const UPDATES_CHECK_NOW: &str = "updates_check_now";
+    /// The schedule switches and the interval, what the caller names.
+    pub const UPDATES_SET_SCHEDULE: &str = "updates_set_schedule";
+    /// The update panel hidden for one release version.
+    pub const UPDATES_DISMISS: &str = "updates_dismiss";
+    /// The signed installer downloaded, verified and started.
+    pub const UPDATES_INSTALL_START: &str = "updates_install_start";
+    /// A download still on its way given up.
+    pub const UPDATES_INSTALL_CANCEL: &str = "updates_install_cancel";
+    /// The page of a release, in the browser.
+    pub const OPEN_RELEASE: &str = "open_release";
 }
 
 /// The commands that load the window. No element calls them, so they are not in `Actions`
@@ -143,6 +157,13 @@ pub const COMMANDS: &[&str] = &[
     command::STOP,
     command::STOP_ALL,
     command::SEEK,
+    command::UPDATES_GET_STATUS,
+    command::UPDATES_CHECK_NOW,
+    command::UPDATES_SET_SCHEDULE,
+    command::UPDATES_DISMISS,
+    command::UPDATES_INSTALL_START,
+    command::UPDATES_INSTALL_CANCEL,
+    command::OPEN_RELEASE,
     bootstrap::GET_INITIAL_CONTENT,
     bootstrap::GET_LOCALIZATION,
 ];
@@ -151,7 +172,9 @@ pub const COMMANDS: &[&str] = &[
 /// events of the window itself (`windowStateChanged`, `windowFocusChanged`,
 /// `zoomFactorChanged`) are raised by its transport from the Tauri window API, and are not
 /// here. `flushRequested` is the one the backend sends the window directly, from the thread of
-/// the event loop, and not through the channel of the core.
+/// the event loop, and not through the channel of the core. The two events of the updates
+/// (`updateStatusChanged`, `updateInstallProgress`) are emitted directly from the Tauri
+/// handle, not through the channel of the core.
 pub const BACKEND_EVENTS: &[&str] = &[
     "keybindsStateChanged",
     "overlapSoundsStateChanged",
@@ -169,6 +192,8 @@ pub const BACKEND_EVENTS: &[&str] = &[
     "keyRecordingProgress",
     "currentSoundboardChanged",
     "flushRequested",
+    "updateStatusChanged",
+    "updateInstallProgress",
     "play",
     "stop",
     "playing",
@@ -301,6 +326,7 @@ mod tests {
             include_str!("commands/input.rs"),
             include_str!("commands/library.rs"),
             include_str!("commands/settings.rs"),
+            include_str!("commands/updates.rs"),
         ];
         for name in COMMANDS {
             // Sync or async, each is a function by that name.

@@ -19,6 +19,10 @@ import type { Events, EventsMap } from "../shared/ipcEvents";
 import type { INameNode, IPlayableArgs, UpdaterState } from "../shared/interfaces";
 import type { CommandErrorDto } from "../ipc/commandError";
 import type { LocalizationSnapshot } from "../i18n";
+import {
+	UPDATES_MAX_INTERVAL_DAYS, UPDATES_MIN_INTERVAL_DAYS,
+	type UpdateErrorCode, type UpdateInstallProgressDto, type ReleaseInfoDto, type UpdateStatusDto,
+} from "../shared/updates";
 import { validSoundExts } from "../shared/sharedUtils";
 import type {
 	Audio, AudioDeviceInfo, GroupBusyPolicy, GroupMode, IGroupData, IGroupProgressView,
@@ -176,6 +180,7 @@ function defaultSettings(): ISettingsData {
 		locale: "en",
 		theme: "dark",
 		zoomFactor: 1,
+		updates: { startupCheckEnabled: true, periodicCheckEnabled: false, checkIntervalDays: 1 },
 	};
 }
 
@@ -241,6 +246,24 @@ export class MockTransport implements Transport {
 	nextBrowsedFolder: string | undefined;
 	/** What `checkUpdate` answers. */
 	updateState: UpdaterState = "upToDate";
+	/** The release the last update check found: what `updatesGetStatus` and every
+	 * `updateStatusChanged` answer with, until the tests change it. */
+	updateRelease: ReleaseInfoDto | null = null;
+	/** The outcome of the last completed attempt: its time and its stable error, or `null`
+	 * while nothing has completed. */
+	updateAttempt: { at: string, error: UpdateErrorCode | null } | null = null;
+	/** The version whose update bubble was dismissed. */
+	dismissedUpdateVersion: string | null = null;
+	/** The progress the next `updatesInstallStart` calls report, one per start: what the
+	 * tests stage for the install modal to see. */
+	installProgressQueue: UpdateInstallProgressDto[] = [];
+	/** What the next `updatesInstallCancel` answers: `null`, as when the pipeline moved past
+	 * the download, until a test stages the `cancelled` progress. */
+	nextInstallCancel: UpdateInstallProgressDto | null = null;
+	/** Whether the mock offers the in-app installation (`installAvailable` of the status). */
+	updateInstallAvailable = false;
+	/** The release URLs `openRelease` was asked for, in order. */
+	readonly openedReleases: string[] = [];
 	/** The directory new sounds are copied to. */
 	readonly defaultMovePath = "C:\\SoundHotkeys\\Sounds";
 	/** Asked before every command; the error it returns refuses the command. */
@@ -1314,6 +1337,81 @@ export class MockTransport implements Transport {
 				instance.positionMs = Math.max(0, Math.min(positionMs, instance.durationMs));
 				this.reportProgress(instance);
 			}),
+
+			updatesGetStatus: async () => {
+				this.check("updatesGetStatus");
+				return clone(this.updateStatus());
+			},
+			updatesCheckNow: async () => {
+				this.check("updatesCheckNow");
+				// A completed attempt of now: the times move, the release stays as
+				// it is staged, and every listener hears of it.
+				const at = new Date().toISOString();
+				this.updateAttempt = { at, error: null };
+				const status = this.updateStatus();
+				this.emit("updateStatusChanged", clone(status));
+				return clone(status);
+			},
+			updatesSetSchedule: async change => {
+				this.check("updatesSetSchedule", [change]);
+				const updates = this.settingsValue.updates;
+				if (change.startupCheckEnabled !== undefined) updates.startupCheckEnabled = change.startupCheckEnabled;
+				if (change.periodicCheckEnabled !== undefined) updates.periodicCheckEnabled = change.periodicCheckEnabled;
+				if (change.checkIntervalDays !== undefined) {
+					updates.checkIntervalDays = Math.min(
+						UPDATES_MAX_INTERVAL_DAYS, Math.max(UPDATES_MIN_INTERVAL_DAYS, change.checkIntervalDays));
+				}
+				// Told once the settings are written, as the backend does.
+				this.emit("settingsChanged", clone(this.settingsValue));
+				const status = this.updateStatus();
+				this.emit("updateStatusChanged", clone(status));
+				return clone(status);
+			},
+			updatesDismiss: async version => {
+				this.check("updatesDismiss", [version]);
+				this.dismissedUpdateVersion = version;
+				const status = this.updateStatus();
+				this.emit("updateStatusChanged", clone(status));
+				return clone(status);
+			},
+			updatesInstallStart: async () => {
+				this.check("updatesInstallStart");
+				// The pipeline runs detached: the progress staged for it arrives
+				// as events, and the start answers with its first one.
+				const next = this.installProgressQueue.shift()
+					?? { stage: "checking", version: null, downloaded: 0, total: null, errorCode: null };
+				this.emit("updateInstallProgress", clone(next));
+				return clone(next);
+			},
+			updatesInstallCancel: async () => {
+				this.check("updatesInstallCancel");
+				return this.nextInstallCancel === null ? null : clone(this.nextInstallCancel);
+			},
+
+			openRelease: async url => {
+				this.check("openRelease", [url]);
+				this.openedReleases.push(url);
+			},
+		};
+	}
+
+	/** The update state as it is: what the tests staged over the settings, or
+	 * a fresh one that has never checked. */
+	private updateStatus(): UpdateStatusDto {
+		const schedule = this.settingsValue.updates;
+		return {
+			currentVersion: this.version,
+			updateAvailable: this.updateRelease !== null,
+			latest: this.updateRelease,
+			lastAttemptAt: this.updateAttempt?.at ?? null,
+			lastAttemptError: this.updateAttempt?.error ?? null,
+			lastCheckAt: this.updateAttempt && this.updateAttempt.error === null ? this.updateAttempt.at : null,
+			checking: false,
+			startupCheckEnabled: schedule.startupCheckEnabled,
+			periodicCheckEnabled: schedule.periodicCheckEnabled,
+			checkIntervalDays: schedule.checkIntervalDays,
+			dismissedVersion: this.dismissedUpdateVersion,
+			installAvailable: this.updateInstallAvailable,
 		};
 	}
 

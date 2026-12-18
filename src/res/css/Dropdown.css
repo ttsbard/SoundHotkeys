@@ -106,3 +106,9 @@ ms-dropdown {
 .dropdown-container .selected {
 	background-color: var(--color-normalL);
 }
+
+/* The list is out of use: it does not open, and looks it. */
+ms-dropdown.disabled .dropdown-default {
+    opacity: 0.5;
+    cursor: default;
+}

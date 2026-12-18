@@ -2,7 +2,8 @@
 
 use ms_core::models::{ActionName, SettingsData, MAX_ZOOM, MIN_ZOOM};
 use serde_json::{Map, Value};
-use tauri::State;
+use std::sync::Arc;
+use tauri::{AppHandle, Manager, State};
 
 use crate::autostart;
 use crate::commands::on_core_result;
@@ -129,6 +130,7 @@ fn autostart_change(current: bool, draft: Option<bool>) -> Option<bool> {
 /// takes the registry back.
 #[tauri::command]
 pub async fn save_settings(
+    app_handle: AppHandle,
     state: State<'_, AppState>,
     settings: Map<String, Value>,
 ) -> Result<(), CommandError> {
@@ -136,6 +138,7 @@ pub async fn save_settings(
         state.0.settings().start_on_windows_login,
         settings.get("startOnWindowsLogin").and_then(Value::as_bool),
     );
+    let carried_updates = settings.contains_key("updates");
     let take_back = match wanted {
         None => None,
         Some(true) => {
@@ -149,7 +152,18 @@ pub async fn save_settings(
         }
     };
     match on_core_result(&state.0, move |core| core.save_settings(settings)).await {
-        Ok(()) => Ok(()),
+        Ok(()) => {
+            // The schedule of the update checks may have moved: the scheduler
+            // recomputes its next deadline from the fresh settings. Said for a
+            // patch that carries the section; the updates the draft names
+            // whole, so its presence is the schedule being asked for.
+            if carried_updates {
+                if let Some(updates) = app_handle.try_state::<Arc<crate::updates::UpdatesState>>() {
+                    updates.inner().notify_schedule_changed();
+                }
+            }
+            Ok(())
+        }
         Err(error) => {
             // The settings are as they were; the registry is to be. What it was told to
             // become, the other way takes back, as well as it can — and the failure of that

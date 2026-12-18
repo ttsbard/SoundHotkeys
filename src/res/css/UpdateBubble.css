@@ -1,0 +1,58 @@
+/* The bubble that says a new version is out, under the title bar
+   (`docs/roadmaps/09-updates.md`, stage 3). Shown until the user dismisses it
+   for its version; «Details» opens the About dialog, where the release is. */
+
+.update-bubble {
+	position: fixed;
+	top: calc(var(--title-height) + 0.5rem);
+	right: 0.75rem;
+	z-index: 500;
+	display: flex;
+	align-items: center;
+	gap: 0.3rem 0.55rem;
+	flex-wrap: wrap;
+	max-width: min(30rem, calc(100% - 1.5rem));
+	padding: 0.45rem 0.65rem;
+	border: 1px solid var(--color-darkL);
+	border-radius: 6px;
+	background-color: var(--color-normal);
+	color: var(--color-white);
+	font-size: 13px;
+	box-shadow: 0 6px 12px 0 rgba(0, 0, 0, 0.16);
+}
+
+.update-bubble[hidden] {
+	display: none;
+}
+
+.update-bubble-icon {
+	font-size: 16px;
+	color: var(--color-green);
+}
+
+.update-bubble-actions {
+	display: flex;
+	align-items: center;
+	gap: 0.4rem;
+}
+
+.update-bubble-actions button {
+	border: 1px solid var(--color-darkL);
+	border-radius: 4px;
+	background: transparent;
+	color: var(--color-white);
+	padding: 0.15rem 0.55rem;
+	cursor: pointer;
+	font-family: inherit;
+	font-size: 12px;
+}
+
+.update-bubble-actions button:hover {
+	background: var(--color-dark);
+}
+
+.update-bubble-close {
+	font-size: 14px;
+	line-height: 1;
+	padding: 0.1rem 0.45rem;
+}

@@ -6,7 +6,7 @@
 //! the audio engine (`ms-audio`), the input engine (`ms-input`) and the UI.
 //!
 //! * [`models`]: the data and its JSON formats, compatible with the files of
-//!   `Mega-Soundboard-fork` 2.0.
+//!   `the Electron fork` 2.0.
 //! * [`playback`]: what a launch is made of, and what the audio engine reports about it.
 //! * [`ports`]: [`AudioBackend`](ports::AudioBackend), [`InputBackend`](ports::InputBackend)
 //!   and [`EventSink`](ports::EventSink), the [`AppEvent`](ports::AppEvent)s they raise and

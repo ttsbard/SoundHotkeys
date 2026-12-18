@@ -1,7 +1,7 @@
 //! A log file: what an application without a console leaves behind.
 //!
-//! One file, `<profile>/Logs/app.log`, in UTC. Once it is past [`MAX_BYTES`] it is moved to
-//! `app.old.log`, which replaces the one before it. What is logged is chosen by `RUST_LOG`, as
+//! One file, `<profile>/logs/soundHotkeys.log`, in UTC. Once it is past [`MAX_BYTES`] it is moved to
+//! `soundHotkeys.old.log`, which replaces the one before it. What is logged is chosen by `RUST_LOG`, as
 //! `env_logger` reads it (`debug`, `ms_audio=trace`); without it, `Info`, and `Debug` in a
 //! debug build. The line is also written to the standard error, for `cargo tauri dev`.
 
@@ -93,7 +93,7 @@ fn open(path: &Path) -> Option<LogFile> {
         .map(|metadata| metadata.len())
         .unwrap_or(0);
     if written >= MAX_BYTES {
-        let _ = fs::rename(path, path.with_file_name("app.old.log"));
+        let _ = fs::rename(path, path.with_file_name("soundHotkeys.old.log"));
     }
     let file = OpenOptions::new()
         .create(true)
@@ -110,7 +110,7 @@ fn open(path: &Path) -> Option<LogFile> {
 }
 
 fn rotate(log: &mut LogFile) {
-    let _ = fs::rename(&log.path, log.path.with_file_name("app.old.log"));
+    let _ = fs::rename(&log.path, log.path.with_file_name("soundHotkeys.old.log"));
     // The old file stays open when a new one cannot be made: it goes on taking the lines.
     if let Ok(file) = OpenOptions::new().create(true).append(true).open(&log.path) {
         log.file = file;

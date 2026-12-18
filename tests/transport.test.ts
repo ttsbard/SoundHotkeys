@@ -106,7 +106,7 @@ describe("the mock", () => {
 		expect(Object.keys(ru.messages).filter(key => !/\.(one|few|many|other)$/.test(key)).sort())
 			.toEqual(Object.keys(en.messages).filter(key => !/\.(one|other)$/.test(key)).sort());
 		expect(Object.keys(ru.messages).filter(key => /\.(few|many)$/.test(key)).sort())
-			.toEqual(["groups.delete.entries.few", "groups.delete.entries.many", "sounds.adding.few", "sounds.adding.many"]);
+			.toEqual(["groups.delete.entries.few", "groups.delete.entries.many", "settings.updates.interval.days.few", "settings.updates.interval.days.many", "sounds.adding.few", "sounds.adding.many"]);
 	});
 
 	test("is made with the zoom of the settings, as the window is; nothing sets it for that", async () => {

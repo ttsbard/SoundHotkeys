@@ -7,6 +7,8 @@
 
 /// Every command the backend registers, for `tauri::Builder::invoke_handler`. A test holds the
 /// list against `commands.ts`: a command on one side and not on the other does not build.
+/// The `updates` commands are registered before the window names them (the stage 3 of the
+/// updates road map), and are held apart in `ipc.rs` until then.
 macro_rules! all_commands {
     () => {
         tauri::generate_handler![
@@ -71,6 +73,13 @@ macro_rules! all_commands {
             $crate::commands::settings::save_settings,
             $crate::commands::settings::set_main_device,
             $crate::commands::settings::set_secondary_device,
+            $crate::commands::updates::updates_get_status,
+            $crate::commands::updates::updates_check_now,
+            $crate::commands::updates::updates_set_schedule,
+            $crate::commands::updates::updates_dismiss,
+            $crate::commands::updates::updates_install_start,
+            $crate::commands::updates::updates_install_cancel,
+            $crate::commands::dialogs::open_release,
         ]
     };
 }
@@ -82,6 +91,7 @@ pub mod dialogs;
 pub mod input;
 pub mod library;
 pub mod settings;
+pub mod updates;
 
 use std::sync::Arc;
 

@@ -10,6 +10,7 @@ export default class Dropdown extends HTMLElement {
 	private readonly options: DropdownItem[] = [];
 	private _selectedIndex: number | null = null;
 	private isOpen = false;
+	private _disabled = false;
 
 	private mainElement!: HTMLDivElement;
 	private containerElement!: HTMLDivElement;
@@ -31,6 +32,16 @@ export default class Dropdown extends HTMLElement {
 	get selectedItem(): DropdownItem | null {
 		if (this.selectedIndex === null) return null;
 		return this.options[this.selectedIndex] ?? null;
+	}
+
+	/** Whether the list is out of use: it does not open, and looks it, like the toggler does. */
+	get disabled(): boolean {
+		return this._disabled;
+	}
+	set disabled(value: boolean) {
+		this._disabled = value;
+		this.classList.toggle("disabled", value);
+		if (value) this.close();
 	}
 
 	protected connectedCallback(): void {
@@ -163,6 +174,7 @@ export default class Dropdown extends HTMLElement {
 	}
 
 	toggleOpen(): void {
+		if (this._disabled) return;
 		if (this.isOpen) this.close();
 		else this.open();
 	}

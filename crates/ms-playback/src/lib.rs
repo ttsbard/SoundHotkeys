@@ -3,7 +3,7 @@
 //!
 //! The crate is the port of `src/main/managers/audioManager.ts`, and of the progress logic of
 //! `src/main/data/models/group.ts` and `src/main/data/playbackStateCache.ts`, of
-//! `Mega-Soundboard-fork` 2.0. It depends on nothing of the application but `ms-core`: the
+//! `the Electron fork` 2.0. It depends on nothing of the application but `ms-core`: the
 //! sounds are played by whatever implements
 //! [`AudioBackend`](ms_core::ports::AudioBackend), push to talk is held through
 //! [`InputBackend`](ms_core::ports::InputBackend), and everything that has to reach the UI

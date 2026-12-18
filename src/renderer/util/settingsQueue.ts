@@ -37,7 +37,8 @@ export type SettingsField =
 	| "startMinimizedToTray"
 	| "processKeysOnRelease"
 	| "soundsLocation"
-	| "zoomFactor";
+	| "zoomFactor"
+	| "updates";
 
 /** A change of the settings: the fields it names, and no others. The quick actions are named
  * by action: `{ quickActionKeys: { stopSounds: [59] } }` binds Stop all sounds and touches no

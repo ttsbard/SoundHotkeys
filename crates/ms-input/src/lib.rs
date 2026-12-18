@@ -1,7 +1,7 @@
 //! `ms-input`: the input engine — global hotkeys, key recording and the virtual push to talk.
 //!
 //! The crate is the port of `src/main/managers/keybindManager.ts` and
-//! `src/main/keybindHandler.ts` of `Mega-Soundboard-fork` 2.0, on the Win32 keyboard hook of
+//! `src/main/keybindHandler.ts` of `the Electron fork` 2.0, on the Win32 keyboard hook of
 //! `app-tts-v2` (`src-tauri/src/soundpanel/hook.rs`) instead of `uIOhook`. It depends on
 //! nothing of the application but `ms-core`: what a hotkey plays is done by whatever implements
 //! [`HotkeyTarget`], and what has to reach the UI goes through

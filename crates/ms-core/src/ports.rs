@@ -489,7 +489,12 @@ mod tests {
                     "quickActionKeys": {},
                     "quickActionStates": { "toggleKeybinds": true },
                     "locale": "en",
-                    "theme": "dark"
+                    "theme": "dark",
+                    "updates": {
+                        "startupCheckEnabled": true,
+                        "periodicCheckEnabled": false,
+                        "checkIntervalDays": 1
+                    }
                 }
             })
         );

@@ -20,6 +20,7 @@ mod hotkeys;
 pub mod ipc;
 mod localization;
 mod logging;
+mod migration;
 mod native;
 mod paths;
 mod setup;
@@ -29,6 +30,7 @@ mod single_instance;
 mod state;
 mod tray;
 mod tree;
+mod updates;
 mod window;
 
 #[cfg(test)]
@@ -45,6 +47,7 @@ use ms_library::storage::Storage;
 use crate::events::ChannelSink;
 use crate::shutdown::ExitVerdict;
 use crate::state::{App, Core, DeadControl, DeadInput, HotkeyControl, Problem, ProblemKind};
+use crate::updates::state::UpdateStateStore;
 
 /// Builds and runs the application. Returns once it exited.
 pub fn run() {
@@ -52,6 +55,16 @@ pub fn run() {
     // before anything is logged or read.
     #[cfg(windows)]
     single_instance::acquire_lock_or_exit();
+
+    let app_data = paths::app_data().unwrap_or_else(std::env::temp_dir);
+    let storage = Storage::new(&app_data);
+    if let Err(error) = migration::migrate(&app_data, storage.dir()) {
+        native::message_box(&format!(
+            "SoundHotkeys could not copy the profile to {}.\n{error}",
+            storage.dir().display()
+        ));
+        return;
+    }
 
     // The log goes to the profile. Without a place for one, it still reaches the standard
     // error.
@@ -64,9 +77,6 @@ pub fn run() {
     logging::init(log_file.as_deref().unwrap_or(Path::new("")));
     log::info!("SoundHotkeys {} is starting", env!("CARGO_PKG_VERSION"));
 
-    // `<app data>/MegaSoundboard`: the profile of the fork, where the fork left it.
-    let app_data = paths::app_data().unwrap_or_else(std::env::temp_dir);
-    let storage = Storage::new(app_data);
     let profile = state::load_profile(&storage);
 
     // What could not be read is said before there is a window: in the language of the profile,
@@ -98,6 +108,13 @@ pub fn run() {
     // Until the hook is started — for good, if Windows does not take it — the input engine is
     // one without a hook: its recording sessions are the window's to read the keys of.
     let dead_input = Arc::new(DeadInput::new(Arc::new(ChannelSink(sender.clone()))));
+    // The update checks and the in-app installation (`updates/`). The state
+    // of the completed checks lives in the profile the application already
+    // owns; the schedule switches live in the settings.
+    let update_store = Arc::new(UpdateStateStore::new(storage.dir()));
+    let updates_state = Arc::new(updates::UpdatesState::new());
+    let install_state = updates::install::setup_install_state();
+    let updates_shutdown = updates::UpdatesShutdown(tokio_util::sync::CancellationToken::new());
     let app = App::new(
         storage,
         profile.settings,
@@ -131,6 +148,10 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(crate::state::AppState(app))
+        .manage(update_store)
+        .manage(updates_state)
+        .manage(install_state)
+        .manage(updates_shutdown)
         .invoke_handler(commands::all_commands!())
         .setup(move |handle| setup::init(handle, core, receiver))
         .on_window_event(window::on_event)

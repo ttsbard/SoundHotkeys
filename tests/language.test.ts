@@ -63,7 +63,7 @@ describe("the language of the interface", () => {
 	test("is English for a profile that never chose one, everywhere", () => {
 		expect(document.documentElement.lang).toBe("en");
 		// The markup of the page, the elements built in code, the tooltips: one language.
-		expect(titlebarLabels()).toEqual(["About SoundHotkeys v0.1.0", "Close", "Minimize"]);
+		expect(titlebarLabels()).toEqual(["Close", "Minimize"]);
 		expect(textOf(soundsTitle)).toBe("Sounds (4)");
 		expect(textOf(groupsTitle)).toBe("Groups (3)");
 		expect(textOf(`${settingsButton} span`)).toBe("Settings");
@@ -76,9 +76,6 @@ describe("the language of the interface", () => {
 		expect(tooltipOf("#button-stopAll")).toBe("Stop All");
 		expect(tooltipOf("#button-addSoundboard")).toBe("Add Soundboard");
 		expect(tooltipOf("#open-folder-button")).toBe("Open Folder");
-		// The logo says «About», and the name of the application is not translated.
-		expect(tooltipOf("#logo")).toBe("About SoundHotkeys v0.1.0");
-		expect(textOf("ms-titlebar span")).toBe("SoundHotkeys");
 		expect(one<HTMLInputElement>("#soundlist-searchbox").placeholder).toBe("Search…");
 	});
 
@@ -140,7 +137,7 @@ describe("the language of the interface", () => {
 		languageChanged.removeHandler(translations);
 
 		// Russian, everywhere, and only Russian.
-		expect(titlebarLabels()).toEqual(["О программе SoundHotkeys v0.1.0", "Закрыть", "Свернуть"]);
+		expect(titlebarLabels()).toEqual(["Закрыть", "Свернуть"]);
 		expect(textOf(soundsTitle)).toBe("Звуки (4)");
 		expect(textOf(groupsTitle)).toBe("Группы (3)");
 		expect(textOf(`${settingsButton} span`)).toBe("Настройки");
@@ -153,7 +150,6 @@ describe("the language of the interface", () => {
 		expect(tooltipOf("#btnquicksettings")).toBe("Быстрые настройки");
 		expect(tooltipOf("#button-stopAll")).toBe("Остановить всё");
 		expect(tooltipOf("#button-addSoundboard")).toBe("Добавить панель");
-		expect(tooltipOf("#logo")).toBe("О программе SoundHotkeys v0.1.0");
 		expect(one<HTMLInputElement>("#soundlist-searchbox").placeholder).toBe("Поиск…");
 		// The commands of a group, and of its rows.
 		expect(all(".group-header button", reactions).map(control => control.getAttribute("aria-label")))
@@ -181,7 +177,7 @@ describe("the language of the interface", () => {
 		expect(rowOf("Reactions")).toBe(reactions);
 		expect(one("ms-seekbar")).toBe(seekbar);
 		expect(instances()).toEqual(playing);
-		expect(titlebarLabels()).toEqual(["About SoundHotkeys v0.1.0", "Close", "Minimize"]);
+		expect(titlebarLabels()).toEqual(["Close", "Minimize"]);
 		expect(textOf(soundsTitle)).toBe("Sounds (4)");
 		expect(textOf(`${settingsButton} span`)).toBe("Settings");
 		expect(badges()).toEqual(["[Shuffle]", "[Sequence]", "[Random]"]);

@@ -1,3 +1,5 @@
+:root { --title-height: 26px; }
+
 ms-titlebar {
     position: fixed;
     top: 0;
@@ -6,24 +8,11 @@ ms-titlebar {
     width: 100%;
 }
 
-ms-titlebar span {
-    color: var(--color-grayL);
-    display: inline-block;
-    font-family: Roboto;
-    font-size: 14px;
-    padding: 7px 0 0 8px;
-    transition: all 0.1s;
-}
-
-body.focused ms-titlebar span {
-    color: var(--color-white);
-}
-
 ms-titlebar button {
     border: none;
     color: var(--color-grayL);
     background-color: transparent;
-    height: 30px;
+    height: var(--title-height);
     float: right;
     font-family: 'MaterialIcons';
     font-size: 16px;
@@ -59,20 +48,10 @@ ms-titlebar button.red:active {
     color: var(--color-on-accent);
 }
 
-/* The icon of the application, before the name: it says «About», as the button at the foot
-   of the sidebar does. Its look is the sidebar's (`#logo` in main.css); here it fits the
-   30px of the titlebar and does not take the commands' hover. */
 ms-titlebar #logo {
     float: left;
+    width: 18px;
+    height: 18px;
     margin: 4px 6px;
-}
-
-ms-titlebar #logo:hover,
-ms-titlebar #logo:active {
-    background-color: transparent;
-}
-
-ms-titlebar #logo:focus-visible {
-    outline: 2px solid var(--color-link);
-    outline-offset: -2px;
+    pointer-events: none;
 }

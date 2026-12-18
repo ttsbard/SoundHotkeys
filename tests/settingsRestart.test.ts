@@ -64,7 +64,7 @@ describe("a window made again", () => {
 		expect(app.savedSettings()).toMatchObject({ mainDevice: "Headphones", secondaryDevice: "CABLE Input" });
 		// The "−" keeps the window on the taskbar, the × leaves the application in its tray,
 		// and neither way of starting with Windows is on.
-		expect(all(`${form} ms-toggler`).map(isOn)).toEqual([false, false, false]);
+		expect(all(`${form} ms-toggler`).map(isOn)).toEqual([false, false, false, true, false]);
 		expect(selected(nth(`${form} ms-dropdown`, 4))).toBe("На панель задач");
 		expect(selected(nth(`${form} ms-dropdown`, 5))).toBe("Скрыть в трей");
 		expect(all(`${form} ms-keyrecorder`).map(keysOf)).toEqual([["F1"], [], [], [], [], ["Ctrl", "V"]]);

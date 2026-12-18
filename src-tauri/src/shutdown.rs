@@ -57,6 +57,12 @@ async fn coordinate(handle: AppHandle) {
     }
     log::info!("The application is stopping");
 
+    // The update scheduler stops with the application: no scheduled check or
+    // install probe runs while the engines are being stopped.
+    if let Some(updates) = handle.try_state::<crate::updates::UpdatesShutdown>() {
+        updates.inner().0.cancel();
+    }
+
     // What the window still holds that is not saved is written before anything is stopped:
     // with the engines stopped, or the webview gone, it could not be. The window has nothing
     // to hand over once it is gone.

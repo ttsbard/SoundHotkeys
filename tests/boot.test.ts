@@ -24,7 +24,7 @@ afterEach(async () => {
 		// Only markup: nothing is upgraded until the interface is loaded. The icon of the
 		// application is the page's own; the name and the commands are not built yet.
 		document.documentElement.innerHTML = indexHtml;
-		expect(document.querySelectorAll("ms-titlebar button")).toHaveLength(1);
+		expect(document.querySelectorAll("ms-titlebar button")).toHaveLength(0);
 		expect(document.getElementById("logo")).not.toBeNull();
 		expect(document.querySelector("ms-titlebar span")).toBeNull();
 
@@ -39,7 +39,7 @@ afterEach(async () => {
 		// The elements were defined after the transport was bound, and upgraded the markup.
 		expect(window.actions).toBe(transport.actions);
 		expect([...document.querySelectorAll("ms-titlebar button")].map(button => button.getAttribute("aria-label")))
-			.toEqual(["About SoundHotkeys v0.1.0", "Close", "Minimize"]);
+			.toEqual(["Close", "Minimize"]);
 	expect(document.querySelector("ms-soundlist .sounds-section .section-title")?.textContent).toBe("Sounds (4)");
 	expect(document.querySelectorAll("ms-soundlist ms-grouprow")).toHaveLength(3);
 	expect(document.querySelectorAll("ms-soundboardlist ms-soundboard")).toHaveLength(2);

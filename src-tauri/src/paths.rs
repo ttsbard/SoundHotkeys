@@ -2,22 +2,19 @@
 
 use std::path::PathBuf;
 
-/// The data directory of the user: `%APPDATA%` on Windows. It is the `appData` of the fork's
-/// Electron, and so the parent of its profile: `<app data>/MegaSoundboard` is where
-/// `ms-library` keeps the three files of the fork, and reads the ones it finds there. `None`
-/// when the system has none.
+/// User configuration root (%APPDATA% on Windows).
 pub fn app_data() -> Option<PathBuf> {
     dirs::config_dir()
 }
 
-/// `<app data>/MegaSoundboard`, the folder of the profile.
-pub fn profile_dir() -> Option<PathBuf> {
-    app_data().map(|dir| dir.join("MegaSoundboard"))
-}
-
-/// `<profile>/Logs/app.log`: what the application writes when it has no console.
+/// `<profile>/logs/soundHotkeys.log`: what the application writes when it has no console.
 pub fn log_file() -> Option<PathBuf> {
-    profile_dir().map(|dir| dir.join("Logs").join("app.log"))
+    app_data().map(|root| {
+        ms_library::storage::Storage::new(root)
+            .dir()
+            .join("logs")
+            .join("soundHotkeys.log")
+    })
 }
 
 /// The separators a path can be written with on Windows.

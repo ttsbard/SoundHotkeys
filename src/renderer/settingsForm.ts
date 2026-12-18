@@ -27,12 +27,13 @@
  * system.
  */
 
-import { bindLanguage, getLocale, t, tDom, type LanguageInfo, type Locale, type MessageKey } from "../i18n";
+import { bindLanguage, getLocale, plural, t, tDom, type LanguageInfo, type Locale, type MessageKey } from "../i18n";
 import { Event, ExposedEvent } from "../shared/events";
 import { KeysRecordedArgs } from "../shared/interfaces";
 import type { AudioDeviceInfo, CloseAction, ISettingsData, Theme } from "../shared/models/dataInterfaces";
 import { themes } from "../shared/models/dataInterfaces";
 import { actionHotkeyMessageKeys, actionKeys, actionNames, type ActionName } from "../shared/quickActions";
+import { UPDATES_MAX_INTERVAL_DAYS, UPDATES_MIN_INTERVAL_DAYS, type UpdateSettings } from "../shared/updates";
 import { Dropdown, FileSelector, KeyRecorder, Slider, Toggler } from "./elements";
 import { DropDownItem as DropdownItem } from "./elements/dropdown";
 import { HotkeyConflictModal, MessageModal, Modal } from "./modals";
@@ -49,12 +50,26 @@ type ConflictChoice = Awaited<ReturnType<HotkeyConflictModal["ask"]>>;
 /** The zoom a profile without one is at. */
 const defaultZoom = 1;
 
-/** Whether two values of one field differ: lists of keys by what they hold, the rest by value. */
+/** Whether two values of one field differ: lists of keys by what they hold, the schedule of
+ * the update checks by its fields, the rest by value. */
 function differs(was: unknown, now: unknown): boolean {
 	if (Array.isArray(was) || Array.isArray(now)) {
 		return !sameKeys(was as number[] | undefined, now as number[] | undefined);
 	}
+	if (isUpdateSettings(was) && isUpdateSettings(now)) {
+		return was.startupCheckEnabled !== now.startupCheckEnabled
+			|| was.periodicCheckEnabled !== now.periodicCheckEnabled
+			|| was.checkIntervalDays !== now.checkIntervalDays;
+	}
 	return was !== now;
+}
+
+function isUpdateSettings(value: unknown): value is UpdateSettings {
+	if (typeof value !== "object" || value === null) return false;
+	const schedule = value as Partial<UpdateSettings>;
+	return typeof schedule.startupCheckEnabled === "boolean"
+		&& typeof schedule.periodicCheckEnabled === "boolean"
+		&& typeof schedule.checkIntervalDays === "number";
 }
 
 export default class SettingsForm extends HTMLElement {
@@ -74,6 +89,11 @@ export default class SettingsForm extends HTMLElement {
 	private soundsLocationElement!: FileSelector;
 	private zoomElement!: Slider;
 	private zoomHintElement!: HTMLParagraphElement;
+	/** The switches and the interval of the update checks (`docs/roadmaps/09-updates.md`). */
+	private updatesStartupToggler!: Toggler;
+	private updatesPeriodicToggler!: Toggler;
+	private updatesIntervalElement!: Dropdown;
+	private updatesIntervalHintElement!: HTMLParagraphElement;
 	/** What hiding in the tray means, said under the list of the ×. */
 	private closeHintElement!: HTMLParagraphElement;
 	/** Says at the head of the section of the devices that they could not be listed. */
@@ -205,6 +225,8 @@ export default class SettingsForm extends HTMLElement {
 		this.startMinimizedToggler.disabled = !this.shown("startOnWindowsLogin");
 		this.processKeysOnReleaseToggler.isOn = this.shown("processKeysOnRelease");
 		this.fillLocation(this.shown("soundsLocation"));
+		this.fillUpdatesInterval();
+		this.showUpdates(this.shown("updates"));
 
 		void this.loadZoom();
 	}
@@ -321,6 +343,21 @@ export default class SettingsForm extends HTMLElement {
 		this.zoomHintElement.classList.add("settings-hint");
 		zoomSection.append(this.zoomElement, this.zoomHintElement);
 
+		// The update checks (`docs/roadmaps/09-updates.md`): two independent switches and the
+		// interval of the periodic one. The section is saved whole, every change as it is made.
+		const updatesSection = this.createSection(body, "settings.updates");
+		this.updatesStartupToggler = this.createToggler("settings.updates.startupCheck");
+		updatesSection.append(this.updatesStartupToggler);
+		this.updatesPeriodicToggler = this.createToggler("settings.updates.periodicCheck");
+		updatesSection.append(this.updatesPeriodicToggler);
+		this.addLabel(updatesSection, "settings.updates.interval.label");
+		this.updatesIntervalElement = new Dropdown();
+		updatesSection.append(this.updatesIntervalElement);
+		this.updatesIntervalHintElement = document.createElement("p");
+		this.updatesIntervalHintElement.classList.add("settings-hint");
+		this.labels.push({ element: this.updatesIntervalHintElement, key: "settings.updates.interval.hint" });
+		updatesSection.append(this.updatesIntervalHintElement);
+
 		this.append(header, body);
 
 		this.backButton.addEventListener("click", () => this.close());
@@ -390,6 +427,50 @@ export default class SettingsForm extends HTMLElement {
 		// The zoom is the webview's own: it changes as the slider is let go. `handleZoomFactorChanged`
 		// saves what it became, from the slider or from the shortcuts alike.
 		this.zoomElement.onValueChange.addHandler(slider => window.actions.zoomSet(slider.value));
+
+		// The update checks: each change is saved at once, as the whole section — the backend
+		// replaces the key it is sent under, so a partial one would lose the rest. The interval
+		// is settable while the periodic check is on, and keeps its value while it is off.
+		this.updatesStartupToggler.onToggle.addHandler(toggler => {
+			this.saveUpdates({ startupCheckEnabled: toggler.isOn });
+		});
+		this.updatesPeriodicToggler.onToggle.addHandler(toggler => {
+			this.updatesIntervalElement.disabled = !toggler.isOn;
+			this.saveUpdates({ periodicCheckEnabled: toggler.isOn });
+		});
+		this.updatesIntervalElement.onSelectedItem.addHandler(item => {
+			if (item) this.saveUpdates({ checkIntervalDays: item.value as number });
+		});
+	}
+
+	/** The interval of the periodic check, said in the language of the interface: rebuilt
+	 * whenever it changes, with the choice kept. */
+	private fillUpdatesInterval(): void {
+		const selected = (this.updatesIntervalElement.selectedItem?.value as number | undefined)
+			?? this.shown("updates").checkIntervalDays;
+		this.updatesIntervalElement.clearItems();
+		const days = Array.from(
+			{ length: UPDATES_MAX_INTERVAL_DAYS - UPDATES_MIN_INTERVAL_DAYS + 1 },
+			(_, index) => UPDATES_MIN_INTERVAL_DAYS + index,
+		);
+		this.updatesIntervalElement.addItems(
+			...days.map(day => new DropdownItem(plural("settings.updates.interval.days", day), day)),
+		);
+		this.updatesIntervalElement.selectItemWithValue(selected);
+	}
+
+	/** Shows the schedule of the update checks as it is held. Writes nothing. */
+	private showUpdates(updates: UpdateSettings): void {
+		this.updatesStartupToggler.isOn = updates.startupCheckEnabled;
+		this.updatesPeriodicToggler.isOn = updates.periodicCheckEnabled;
+		this.updatesIntervalElement.disabled = !updates.periodicCheckEnabled;
+		this.updatesIntervalElement.selectItemWithValue(updates.checkIntervalDays);
+	}
+
+	/** Saves a change of the update schedule: the section as it is held now, with the change
+	 * over it, for the backend replaces the key it is sent under. */
+	private saveUpdates(change: Partial<UpdateSettings>): void {
+		this.save({ updates: { ...this.shown("updates"), ...change } });
 	}
 
 	/** A section of the form, under its title. */
@@ -577,6 +658,7 @@ export default class SettingsForm extends HTMLElement {
 		if (this.isOpen) {
 			this.showDevices(this.listedDevices);
 			this.fillWindowDropdowns();
+			this.fillUpdatesInterval();
 		}
 		// The keys are built as nodes: the message only says where they go.
 		this.zoomHintElement.replaceChildren(tDom("settings.zoom.hint", {
@@ -640,6 +722,7 @@ export default class SettingsForm extends HTMLElement {
 		if (free("processKeysOnRelease")) this.processKeysOnReleaseToggler.isOn = after.processKeysOnRelease;
 		if (free("soundsLocation")) this.fillLocation(after.soundsLocation);
 		if (free("pttKeys")) this.pttRecorder.keys = after.pttKeys;
+		if (free("updates")) this.showUpdates(after.updates);
 		for (const name of actionNames) {
 			if (sameKeys(before.quickActionKeys[name], after.quickActionKeys[name]) || this.writer.isPending("quickActionKeys", name)) continue;
 			this.quickActionRecorders.get(name)!.keys = actionKeys(after, name);
@@ -687,6 +770,12 @@ export default class SettingsForm extends HTMLElement {
 			processKeysOnRelease: this.processKeysOnReleaseToggler.isOn,
 			soundsLocation: this.locationText,
 			zoomFactor: this.zoomElement.value,
+			updates: {
+				startupCheckEnabled: this.updatesStartupToggler.isOn,
+				periodicCheckEnabled: this.updatesPeriodicToggler.isOn,
+				checkIntervalDays: (this.updatesIntervalElement.selectedItem?.value as number | undefined)
+					?? this.loadedSettings.updates.checkIntervalDays,
+			},
 		};
 	}
 
@@ -716,6 +805,7 @@ export default class SettingsForm extends HTMLElement {
 			// telling of it brings the slider in line.
 			case "zoomFactor": window.actions.zoomSet(this.loadedSettings.zoomFactor ?? defaultZoom); break;
 			case "soundsLocation": this.fillLocation(value as string); break;
+			case "updates": this.showUpdates(value as UpdateSettings); break;
 		}
 	}
 

@@ -10,6 +10,9 @@ use crate::window;
 
 const REPO_URL: &str = "https://github.com/ttsbard/SoundHotkeys";
 const FEEDBACK_URL: &str = "https://github.com/ttsbard/SoundHotkeys/issues/new";
+/// What a release page opens through: only the pages of this repository, what
+/// the update checks announce, are allowed.
+const RELEASE_URL_PREFIX: &str = "https://github.com/ttsbard/SoundHotkeys/releases/";
 
 /// The audio files a dialog offers (`validSoundExts`).
 const AUDIO_EXTENSIONS: [&str; 3] = ["mp3", "wav", "ogg"];
@@ -104,6 +107,20 @@ pub fn open_repo() -> Result<(), CommandError> {
 #[tauri::command]
 pub fn open_feedback() -> Result<(), CommandError> {
     open(FEEDBACK_URL)
+}
+
+/// The page of a release the update checks found, in the browser. Only the
+/// release pages of this repository open: the card of the About dialog says
+/// nothing but what GitHub announces of them, and the URL it carries is not
+/// taken on trust further than that.
+#[tauri::command]
+pub fn open_release(url: &str) -> Result<(), CommandError> {
+    if !url.starts_with(RELEASE_URL_PREFIX) {
+        return Err(CommandError::unknown(format!(
+            "not a release page of this repository: {url}"
+        )));
+    }
+    open(url)
 }
 
 fn open(url: &str) -> Result<(), CommandError> {

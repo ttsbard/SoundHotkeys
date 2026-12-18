@@ -1,4 +1,4 @@
-/** MegaSoundboardRenderer - Represents an instance of the main renderer process. */
+/** SoundHotkeysRenderer - Represents an instance of the main renderer process. */
 import DraggableManager from "./draggableManager";
 import ModalManager from "./modalManager";
 import PlaybackTracker from "./playbackTracker";
