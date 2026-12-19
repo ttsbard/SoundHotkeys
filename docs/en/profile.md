@@ -1,25 +1,36 @@
-# Profiles, imports and troubleshooting
+# Profiles, backup and troubleshooting
 
 [User guide](guide.md) · [На русском](../ru/profile.md)
 
-## SoundHotkeys profile
+## Where the profile is
 
-Press Win + R and enter `%APPDATA%\SoundHotkeys`. Preferences are stored in `settings.json`, boards in `soundboards.json` and group progress in `PlaybackState.json`.
+Press Win + R and enter `%APPDATA%\SoundHotkeys`.
 
-If the SoundHotkeys folder does not exist, the app automatically copies any legacy profile it finds, including the `Sounds` folder. The original files stay in place. To make a backup, quit the app and save the profile folder along with any external audio files referenced by the library.
+| Item | What it is |
+| --- | --- |
+| `settings.json` | Settings: output devices, hotkeys, language, theme, zoom, window behavior, update schedule and the sounds folder. |
+| `soundboards.json` | Soundboards, groups, sounds, their shortcuts and volumes. |
+| `playbackState.json` | Saved progress of sound groups, such as the position in a Sequence or Shuffle cycle. |
+| `windowState.json` | The window's position, size and maximized state. |
+| `sounds\` | The default folder for imported sounds. |
+| `logs\SoundHotkeys.log` | The diagnostic log. |
 
-## SoundHotkeys profile
+The sounds folder can be moved in **Settings → Folders**; `sounds` is the default folder inside the profile. The linked folder of a soundboard is a separate folder elsewhere and is not part of the profile.
 
-Press Win + R and enter `%APPDATA%\SoundHotkeys`. Preferences are stored in `settings.json`, boards in `soundboards.json` and group progress in `PlaybackState.json`.
+## Backup
 
-If the SoundHotkeys folder does not exist, the app automatically copies any legacy profile it finds, including the `Sounds` folder. The original files stay in place. To make a backup, quit the app and save the profile folder along with any external audio files referenced by the library.
+Quit SoundHotkeys first — with the **Quit** button, the close command in the tray menu or Alt+F4 — and copy the whole `%APPDATA%\SoundHotkeys` folder. If the sounds folder has been moved elsewhere, copy that folder too. A linked folder and audio files placed outside the sounds folder are not duplicated by the application, so copy them separately as well.
+
+To restore a backup, quit the application, replace the profile folder and the external sounds folders with their copies, and start SoundHotkeys again.
 
 ## Common problems
 
 | Symptom | What to check |
 | --- | --- |
-| Clicking works but the shortcut does nothing | Enable **Quick settings → Keybinds**. If processing on release is enabled, release all keys. Try a combination your game does not use. |
-| Only you hear the clip | Check the secondary output, its volume and the chat app’s input device. |
-| Saving is disabled after a backup warning | Quit, copy your profile, check write permissions and inspect the reported path. Rename any conflicting item and restart. |
+| The window has disappeared but the application is still running | It is hidden in the tray. Click the tray icon or choose the show command in its menu. The close command in the tray menu, the **Quit** button and Alt+F4 end the application. |
+| Clicking works but the shortcut does nothing | Enable **Quick Settings → Keybinds**. If **Process keybinds only on key release** is on, release all keys. A shortcut is one main key with optional modifiers; F12 is reserved. Try a combination your game does not use. |
+| A sound cannot be added to a board | The board is linked to a folder. Add the file to that folder instead, or clear **Linked folder** in the board editor if the board should stop mirroring it. |
+| Only you hear the clip | Check the secondary output, its volume and the chat app's input device. |
+| Saving stays disabled after a warning about the profile backup | Quit, copy your profile, check write permissions and inspect the reported path. Rename any conflicting item and restart. |
 
-When [reporting an issue](https://github.com/ttsbard/SoundHotkeys/issues/new), include Windows and app versions, steps and expected results. The log is at `%APPDATA%\SoundHotkeys\logs\soundHotkeys.log`. Redact private paths before sharing an excerpt.
+When [reporting an issue](https://github.com/ttsbard/SoundHotkeys/issues/new), include Windows and app versions, steps and expected results. The log is at `%APPDATA%\SoundHotkeys\logs\SoundHotkeys.log`. Redact private paths before sharing an excerpt.
