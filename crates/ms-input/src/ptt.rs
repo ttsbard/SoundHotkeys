@@ -1,11 +1,5 @@
 //! The virtual push to talk: keys held down for another program through `SendInput`, for as
 //! long as a sound plays.
-//!
-//! The port of `holdKeys` and `releaseKeys` of `keybindManager.ts`, on the Win32 API instead
-//! of `uIOhook.keyToggle`. The keys are synthesized, so they come back through the keyboard
-//! hook as injected, and the hook leaves them alone ([`crate::hook`]): counted in, the push to
-//! talk would set the hotkeys off while it plays, and a hotkey would hold the push to talk down
-//! for good.
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 

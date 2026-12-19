@@ -1,12 +1,12 @@
-//! The hotkeys: what the keyboard hook sets off, and the input engine behind it.
+//! The hotkeys: what the Windows hotkey service sets off, and the input engine behind it.
 
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use ms_core::models::{ActionName, KeyRecordingSession, SettingsData, SoundboardData};
-use ms_core::ports::{CoreError, EventSink, InputBackend};
+use ms_core::ports::{CoreError, InputBackend};
 use ms_input::{HotkeyHandler, HotkeyTarget, Win32Input};
 
-use crate::events::{ChannelSink, Message};
+use crate::events::Message;
 use crate::state::{toggle_event, App, HotkeyControl, InputControl, InputEngine};
 
 /// What the hotkeys set off. Everything runs on the core thread, so the dispatcher of the
@@ -110,17 +110,14 @@ impl SharedInput {
 /// What the application asks of the input engine beyond the port.
 struct Win32Control {
     input: Arc<Mutex<Win32Input>>,
-    handler: Arc<HotkeyHandler>,
 }
 
 impl InputControl for Win32Control {
     fn update(&self, settings: &SettingsData, soundboards: &[SoundboardData]) {
-        self.handler.set_settings(settings);
-        self.handler.set_soundboards(soundboards);
         self.input
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .set_process_keys_on_release(settings.process_keys_on_release);
+            .update(settings, soundboards);
     }
 
     fn stop(&self) {
@@ -131,7 +128,7 @@ impl InputControl for Win32Control {
     }
 }
 
-/// Starts the keyboard hook on the soundboards as they are when the application starts. The
+/// Starts the Windows hotkey service on the soundboards as they are when the application starts. The
 /// input engine for the playback engine is returned with what the application needs of it.
 pub fn start(
     app: &Arc<App>,
@@ -142,15 +139,9 @@ pub fn start(
     let handler = Arc::new(HotkeyHandler::new(bridge.clone(), &settings, soundboards));
     bridge.bind(Arc::clone(&handler));
 
-    let sink: Arc<dyn EventSink> = Arc::new(ChannelSink(app.channel()));
-    let input = Arc::new(Mutex::new(Win32Input::new(
-        handler.clone(),
-        sink,
-        &settings,
-    )?));
+    let input = Arc::new(Mutex::new(Win32Input::new(handler)?));
     let control: HotkeyControl = Arc::new(Win32Control {
         input: Arc::clone(&input),
-        handler,
     });
     Ok((Arc::new(SharedInput(input)), control))
 }

@@ -12,7 +12,7 @@ uuid.workspace = true
 log = "0.4"
 
 [target.'cfg(windows)'.dependencies]
-# The low-level keyboard hook (`WH_KEYBOARD_LL`) and `SendInput` for the push to talk.
+# `RegisterHotKey` and `SendInput` for the push to talk.
 windows = { version = "0.58", features = [
     "Win32_Foundation",
     "Win32_System_LibraryLoader",

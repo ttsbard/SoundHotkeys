@@ -1,6 +1,6 @@
 //! The hotkey dispatcher: the port of `src/main/keybindHandler.ts`.
 //!
-//! Every time a combination counts as pressed ([`crate::hook`]) the handler checks it, in the
+//! Every time a combination counts as pressed via WM_HOTKEY the handler checks it, in the
 //! order of the fork:
 //!
 //! 1. The quick actions (`processActions`): the hotkeys of the actions while the hotkeys are
@@ -28,7 +28,7 @@ use ms_core::{
 
 /// What the application does for the hotkeys: the `actionBindings`
 /// (`src/main/quickActionBindings.ts`), `MS.setCurrentSoundboard` and `AudioManager.play` of
-/// the fork. The dispatcher thread of the hook runs it, one hotkey at a time: nothing of it
+/// the fork. The hotkey dispatcher runs it, one hotkey at a time: nothing of it
 /// should take long.
 pub trait HotkeyTarget: Send + Sync {
     /// `actionBindings[action](action, true)`: a failure is not brought to the user. For the
@@ -165,38 +165,46 @@ impl HotkeyHandler {
     /// of the fork. Each step reads the settings as the step before left them, so a
     /// `toggleKeybinds` is seen by the soundboards and the sounds that follow it.
     pub fn handle_keybind_pressed(&self, pressed: &[u32]) {
-        let mut ran = false;
-        // `processActions`.
         for action in self.quick_actions(pressed) {
-            log::debug!("hotkey {pressed:?} runs the quick action {action:?}");
-            ran = true;
             self.target.run_quick_action(action);
         }
-        // `processSoundboards`.
         if let Some(uuid) = self.soundboard_to_switch(pressed) {
-            log::debug!("hotkey {pressed:?} switches to soundboard {uuid}");
-            ran = true;
             self.target.set_current_soundboard(&uuid);
         }
-        // `processSounds`.
-        let sounds = self.sounds_to_play(pressed);
-        if !sounds.is_empty() {
-            log::debug!("hotkey {pressed:?} plays {sounds:?}");
-            ran = true;
-        }
-        for uuid in sounds {
+        for uuid in self.sounds_to_play(pressed) {
             self.target.play(&uuid);
         }
-        if !ran {
-            let keybinds_on = self
-                .lock()
-                .settings
-                .action_is_on(ActionName::ToggleKeybinds);
-            log::debug!(
-                "hotkey {pressed:?} matches no quick action, soundboard or sound (keybinds {})",
-                if keybinds_on { "on" } else { "off" }
-            );
+    }
+
+    pub(crate) fn bindings(&self) -> (Vec<Vec<u32>>, bool) {
+        fn collect(children: &[PlayableNode], out: &mut Vec<Vec<u32>>) {
+            for child in children {
+                out.push(child.keys().to_vec());
+                if let PlayableNode::Group(group) = child {
+                    collect(&group.children, out);
+                }
+            }
         }
+        let view = self.lock();
+        let enabled = view.settings.action_is_on(ActionName::ToggleKeybinds);
+        let mut out = Vec::new();
+        for (action, chord) in &view.settings.quick_action_keys {
+            if enabled || *action == ActionName::ToggleKeybinds {
+                out.push(chord.clone());
+            }
+        }
+        if enabled {
+            for board in &view.soundboards {
+                out.push(board.base.keys.clone());
+            }
+            if let Some(board) = current_soundboard(&view.settings, &view.soundboards) {
+                collect(&board.children, &mut out);
+            }
+        }
+        // A synthesized PTT chord must not activate its own playback binding.
+        let ptt = crate::chord(&view.settings.ptt_keys);
+        out.retain(|keys| !keys.is_empty() && (ptt.is_none() || crate::chord(keys) != ptt));
+        (out, view.settings.process_keys_on_release)
     }
 
     /// The quick actions of the press, resolved from a view that is let go before the target
@@ -276,6 +284,45 @@ mod tests {
     /// An application that only records what the hotkeys make it do.
     #[derive(Debug, Default)]
     struct RecordingTarget(Mutex<Vec<Call>>);
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_reserves_only_the_configured_shortcut_and_releases_it_for_recording() {
+        use crate::Win32Input;
+        use ms_core::ports::InputBackend;
+        use windows::Win32::UI::Input::KeyboardAndMouse::*;
+        fn available(vk: u32) -> bool {
+            // SAFETY: the probe is owned and removed on the same test thread.
+            unsafe {
+                if RegisterHotKey(None, 400, MOD_CONTROL | MOD_SHIFT, vk).is_err() {
+                    return false;
+                }
+                UnregisterHotKey(None, 400).unwrap();
+                true
+            }
+        }
+        let mut settings = SettingsData::default();
+        settings.quick_action_keys.clear();
+        settings
+            .quick_action_keys
+            .insert(ActionName::ToggleKeybinds, vec![29, 42, 107]);
+        let handler = Arc::new(HotkeyHandler::new(
+            Arc::new(RecordingTarget::default()),
+            &settings,
+            &[],
+        ));
+        assert!(available(0x87));
+        let input = Win32Input::new(handler).unwrap();
+        assert!(!available(0x87));
+        assert!(available(0x86));
+        let session = input.start_recording().unwrap();
+        assert!(!session.hook_available);
+        assert!(available(0x87));
+        input.stop_recording(&session.session_id);
+        assert!(!available(0x87));
+        drop(input);
+        assert!(available(0x87));
+    }
 
     impl HotkeyTarget for RecordingTarget {
         fn run_quick_action(&self, action: ActionName) {

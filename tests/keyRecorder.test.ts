@@ -163,6 +163,17 @@ describe("a recording", () => {
 		}
 	});
 
+	test("native cancellation before DOM Escape keeps the editor open", async () => {
+		await startSession(firstRecorder(), "early");
+		reportRecording("early", [], "cancelled");
+		escapeKeyDown();
+		escapeKeyUp();
+		expect(isOpen()).toBe(true);
+		escapeKeyDown();
+		escapeKeyUp();
+		expect(isOpen()).toBe(false);
+	});
+
 	test("the first Escape stops the recording alone, and the form closes on the next one", async () => {
 		await startSession(firstRecorder(), "session");
 		expect(firstRecorder().isRecording).toBe(true);
@@ -524,6 +535,36 @@ describe("1e16e49 regressions in hook mode", () => {
 		// The dialog is answered here — the first Escape of the tests after it is not its.
 		byText<HTMLElement>(".modal-footer button", "Cancel", one("ms-hotkeyconflictmodal")).click();
 		await settle();
+	});
+
+	test("Ctrl and F11 appear on keydown before native completion", async () => {
+		const recorder = ptt();
+		await startSession(recorder, "live");
+		key("keydown", "ControlLeft", "Control");
+		expect(keysOf(recorder)).toEqual(["Ctrl"]);
+		expect(recorder.querySelector<HTMLElement>(".keyrecorder-label")?.style.display).toBe("none");
+		key("keydown", "F11");
+		reportRecording("live", [29]);
+		expect(keysOf(recorder)).toEqual(["Ctrl", "F11"]);
+		expect(recorder.keys).toEqual([29, 47]);
+		reportRecording("live", [29, 87], "completed");
+		expect(recorder.keys).toEqual([29, 87]);
+	});
+
+	test("a silent hook allows local recording and Escape cancellation", async () => {
+		const recorder = ptt();
+		await startSession(recorder, "silent");
+		key("keydown", "ControlLeft", "Control");
+		key("keydown", "KeyA", "a");
+		key("keyup", "KeyA", "a");
+		key("keyup", "ControlLeft", "Control");
+		await vi.waitFor(() => expect(recorder.isRecording).toBe(false));
+		expect(recorder.keys).toEqual([29, 30]);
+		await startSession(recorder, "silent-escape");
+		escapeKeyDown();
+		escapeKeyUp();
+		await vi.waitFor(() => expect(recorder.isRecording).toBe(false));
+		expect(isOpen()).toBe(true);
 	});
 
 	test("Shift down, Escape down, Shift up, Escape up cancels session s and keeps the form for the next Escape alone", async () => {

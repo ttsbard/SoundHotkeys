@@ -54,6 +54,10 @@ export default class KeyRecorder extends HTMLElement {
 	/** An Escape the recorder saw go down is still down. Its keyup is the recorder's all the
 	 * same once the recording is over, or the form around would read it as a close. */
 	private escapeDown = false;
+	private sawEscape = false;
+	private escapeTimer?: number;
+	private fallbackTimer?: number;
+	private nativeProgress = false;
 
 	private _onClear = new Event<void>;
 	get onClear(): ExposedEvent<void> { return this._onClear.expose(); }
@@ -136,7 +140,7 @@ export default class KeyRecorder extends HTMLElement {
 		// holds otherwise, or that it holds nothing.
 		if (this.isRecording) {
 			this.labelElement.textContent = t("keyRecorder.recording");
-			this.labelElement.style.display = "unset";
+			this.labelElement.style.display = shown.length ? "none" : "unset";
 		} else if (this._keys.length === 0) {
 			this.labelElement.textContent = t("keys.none");
 			this.labelElement.style.display = "unset";
@@ -185,6 +189,8 @@ export default class KeyRecorder extends HTMLElement {
 		// The capture owns the keys from now on: the keyup of an Escape left over from a
 		// recording before is its.
 		KeyRecorder.escapeKeyUpOwner?.takeEscapeKeyUpOff();
+		this.sawEscape = false;
+		this.nativeProgress = false;
 		this.source = "waiting";
 		this.setKeyboardCapture(true);
 		this.render();
@@ -267,6 +273,7 @@ export default class KeyRecorder extends HTMLElement {
 		e.preventDefault();
 		e.stopImmediatePropagation();
 		if (e.key === "Escape") {
+			this.sawEscape = true;
 			this.escapeDown = true;
 			// The first Escape cancels only the recording: the form around never reads it.
 			// With a native hook (`source === "hook"`), the hook itself cancels the session;
@@ -274,15 +281,17 @@ export default class KeyRecorder extends HTMLElement {
 			if (!e.repeat) {
 				if (this.isPending) this.cancelRequested = true;
 				else if (this.source === "page") this.stop();
+				else this.deferFallback(() => this.stop());
 			}
 			return;
 		}
-		if (this.source !== "page" || this.cancelRequested || this.isPending || e.repeat) return;
+		if (this.sawEscape || this.cancelRequested || this.isPending || e.repeat) return;
 		const code = recordingCode(e);
 		if (code === undefined) return;
 		if (this.latched && !this.held.size) return;
 		this.held.set(e.code, code);
-		if (!this.latched) {
+		// Preview keydown immediately, even when native events are still in transit.
+		if (!this.latched && this.held.size >= this.recordingPreview.length) {
 			this.recordingPreview = [...this.held.values()];
 			this.render();
 		}
@@ -295,13 +304,23 @@ export default class KeyRecorder extends HTMLElement {
 			this.escapeDown = false;
 			return;
 		}
-		if (this.source !== "page" || this.cancelRequested || this.isPending) return;
+		if (this.sawEscape || this.cancelRequested || this.isPending) return;
 		// The key that went down comes up, whatever it is called now that Num Lock changed.
 		if (!this.held.delete(e.code)) return;
 		this.latched = true;
 		if (this.held.size) return;
-		this.commitLocal();
+		if (this.source === "hook") {
+			this.deferFallback(() => {
+				if (!this.nativeProgress) this.commitLocal();
+			});
+		} else this.commitLocal();
 	};
+
+	// Windows can silently remove a low-level hook. Give native reports priority.
+	private deferFallback(action: () => void): void {
+		window.clearTimeout(this.fallbackTimer);
+		this.fallbackTimer = window.setTimeout(action, 300);
+	}
 
 	private commitLocal(): void {
 		// Every key is back up: the recording is over, and the backend's session with it.
@@ -324,6 +343,7 @@ export default class KeyRecorder extends HTMLElement {
 	 * recorder is gone. */
 	private takeEscapeKeyUpOff(): void {
 		if (KeyRecorder.escapeKeyUpOwner !== this) return;
+		window.clearTimeout(this.escapeTimer);
 		KeyRecorder.escapeKeyUpOwner = null;
 		document.removeEventListener("keyup", this.swallowEscapeKeyUp, true);
 	}
@@ -348,6 +368,11 @@ export default class KeyRecorder extends HTMLElement {
 	 * backend's to have closed already. */
 	private applyProgress(args: KeyRecordingArgs): void {
 		if (args.cancelled) {
+			// Native cancellation can arrive before WebView delivers even the keydown.
+			if (this.source === "hook" && !this.sawEscape) {
+				this.escapeDown = true;
+				this.escapeTimer = window.setTimeout(() => this.takeEscapeKeyUpOff(), 500);
+			}
 			this.finishCancel();
 			return;
 		}
@@ -356,7 +381,9 @@ export default class KeyRecorder extends HTMLElement {
 			return;
 		}
 		if (this.source === "hook") {
-			this.held.clear();
+			this.nativeProgress = true;
+			// A delayed modifier-only report must not erase a newer local chord.
+			if (args.combination.length < this.held.size) return;
 			this.recordingPreview = [...args.combination];
 			this.render();
 		}
@@ -388,6 +415,7 @@ export default class KeyRecorder extends HTMLElement {
 	 * so nothing can end it twice, and the keys of the page are the page's again — but for the
 	 * keyup of an Escape that is still down. */
 	private becomeIdle(): void {
+		window.clearTimeout(this.fallbackTimer);
 		this.startGeneration++;
 		this.pendingProgress.clear();
 		this.isPending = false;

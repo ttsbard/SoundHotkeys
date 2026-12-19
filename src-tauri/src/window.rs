@@ -20,7 +20,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use ms_core::models::{CloseAction, SettingsData, DEFAULT_ZOOM};
+use ms_core::models::{CloseAction, SettingsData, Theme, DEFAULT_ZOOM};
 use ms_core::ports::AppEvent;
 use tauri::{
     AppHandle, Emitter, Manager, WebviewWindow, WebviewWindowBuilder, Window, WindowEvent,
@@ -128,6 +128,7 @@ pub fn on_event(window: &Window, event: &WindowEvent) {
             }
         }
         WindowEvent::Focused(focused) => {
+            log::debug!("Main window focused={focused}");
             if !*focused {
                 // The keys go to another window now: no text field of ours holds them, and a
                 // session the window was recording can no longer be ended by its recorder.
@@ -318,7 +319,28 @@ fn create(handle: &AppHandle, app: &App) -> Result<WebviewWindow, Box<dyn std::e
         .find(|window| window.label == MAIN)
         .cloned()
         .ok_or("there is no `main` window in tauri.conf.json")?;
-    let mut builder = WebviewWindowBuilder::from_config(handle, &config)?;
+    // Match html/body (--color-normalL) before WebView2 paints its first document.
+    let background = match settings.theme {
+        Theme::Light => tauri::window::Color(0xe3, 0xe3, 0xe7, 255),
+        Theme::Dark => tauri::window::Color(0x25, 0x25, 0x2b, 255),
+    };
+    let mut builder =
+        WebviewWindowBuilder::from_config(handle, &config)?.background_color(background);
+    if settings.theme == Theme::Light {
+        // Document-start can precede <html>. Apply the profile before CSS is evaluated.
+        builder = builder.initialization_script(
+            r#"(() => {
+                const apply = () => document.documentElement.setAttribute('data-theme', 'light');
+                if (document.documentElement) return apply();
+                const observer = new MutationObserver(() => {
+                    if (!document.documentElement) return;
+                    observer.disconnect();
+                    apply();
+                });
+                observer.observe(document, { childList: true });
+            })();"#,
+        );
+    }
     if let [width, height] = settings.window_size.as_slice() {
         if *width > 0.0 && *height > 0.0 {
             builder = builder.inner_size(*width, *height);
@@ -336,6 +358,28 @@ fn create(handle: &AppHandle, app: &App) -> Result<WebviewWindow, Box<dyn std::e
         _ => builder.center(),
     };
     let window = builder.build()?;
+    #[cfg(windows)]
+    if let Err(error) = window.with_webview(|webview| {
+        use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings3;
+        use windows_core::Interface;
+
+        // SAFETY: Tauri invokes this callback on the WebView2 controller's thread.
+        let result = unsafe {
+            (|| -> windows_core::Result<()> {
+                let settings = webview.controller().CoreWebView2()?.Settings()?;
+                // Custom DOM context menus remain available.
+                settings.SetAreDefaultContextMenusEnabled(false)?;
+                settings
+                    .cast::<ICoreWebView2Settings3>()?
+                    .SetAreBrowserAcceleratorKeysEnabled(false)
+            })()
+        };
+        if let Err(error) = result {
+            log::warn!("Could not configure WebView2 menus and shortcuts: {error}");
+        }
+    }) {
+        log::warn!("Could not access the main WebView: {error}");
+    }
     // The zoom the window was left with, before anything is shown: a webview starts at 100%,
     // and keeps no zoom of its own from one window to the next. The window reads what was set
     // from the settings it starts with (`TauriTransport`), as Tauri cannot be asked for it.
