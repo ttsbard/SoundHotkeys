@@ -1,5 +1,4 @@
-//! Update checks through GitHub Releases (`docs/roadmaps/09-updates.md`,
-//! stage 2).
+//! Update checks through GitHub Releases.
 //!
 //! The module owns three things:
 //! - the wire DTOs shared with the window ([`UpdateStatusDto`],
@@ -60,7 +59,7 @@ const FETCH_TIMEOUT: Duration = Duration::from_secs(15);
 /// body cannot bloat IPC payloads.
 const MAX_NOTES_CHARS: usize = 20_000;
 /// Wire event carrying [`UpdateStatusDto`]. The transport of the window will
-/// listen for it (`docs/roadmaps/09-updates.md`, stage 3); written as a
+/// listen for it; written as a
 /// literal so the IPC contract inventory picks it up.
 pub const UPDATE_STATUS_CHANGED_EVENT: &str = "updateStatusChanged";
 

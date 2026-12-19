@@ -41,7 +41,7 @@ use crate::updates::state::UpdateStateStore;
 use crate::updates::UpdateStatusDto;
 
 /// Wire event carrying [`UpdateInstallProgressDto`]; the transport of the
-/// window will listen for it (`docs/roadmaps/09-updates.md`, stage 3).
+/// window will listen for it.
 pub const UPDATE_INSTALL_PROGRESS_EVENT: &str = "updateInstallProgress";
 
 /// NSIS uninstall registry key written by the Tauri NSIS bundle (product

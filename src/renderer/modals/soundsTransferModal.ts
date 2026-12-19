@@ -9,8 +9,7 @@ import type {
 import Modal from "./modal";
 
 /**
- * The dialog that moves the sounds to another folder, or back to the standard one
- * (`docs/roadmaps/10-folders.md`, after `DataTransferModal.vue` of `app-tts-v2`).
+ * The dialog that moves the sounds to another folder, or back to the standard one.
  *
  * The backend does the moving: the dialog prepares it (`prepareSoundsTransfer`), asks for
  * it (`confirm` of the stage of the same name), and shows the progress that arrives as

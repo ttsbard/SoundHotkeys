@@ -1,5 +1,5 @@
 /**
- * The gates of a deletion (`docs/roadmaps/05-ui.md` §1): the × of a group row, the card
+ * The gates of a deletion: the × of a group row, the card
  * menu and the sound editor all ask one question that names the sound and the group it
  * is deleted from, a cancel or an Escape leaves the library untouched, and a confirmation
  * deletes only the record the uuid names — same-named ones included, nested groups too.

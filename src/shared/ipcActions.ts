@@ -106,7 +106,7 @@ class ConcreteActions {
 	/** Moves one launched copy, addressed by the instanceId it was started with, to a position. */
 	seek: ((instanceId: string, positionMs: number) => void) | null = null;
 
-	// The update checks and the in-app installation (`docs/roadmaps/09-updates.md`).
+	// The update checks and the in-app installation.
 	/** The whole update state, without starting a check: what the bubble, the About dialog and
 	 * the settings section start from. */
 	updatesGetStatus: (() => Promise<UpdateStatusDto>) | null = null;
@@ -124,8 +124,7 @@ class ConcreteActions {
 	 * cancellable is running anymore. */
 	updatesInstallCancel: (() => Promise<UpdateInstallProgressDto | null>) | null = null;
 
-	// The folders, and the transfer of the sounds between them
-	// (`docs/roadmaps/10-folders.md`).
+	// The folders, and the transfer of the sounds between them.
 	/** Where the profile is, and where the sounds are in it: what the folders section of the
 	 * settings starts from. */
 	getStorageInfo: (() => Promise<StorageInfo>) | null = null;

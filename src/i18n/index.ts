@@ -1,6 +1,5 @@
 /**
- * The translator of the interface: two built-in languages, no framework
- * (`docs/roadmaps/004-localization.md` of the fork).
+ * The translator of the interface: two built-in languages, no framework.
  *
  * The catalogs are the `locales/{en,ru}.json` files the Rust binary embeds as well. They are
  * bundled here so the interface can be built before the first round trip. The dictionary

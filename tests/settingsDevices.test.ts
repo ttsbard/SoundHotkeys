@@ -1,5 +1,5 @@
 /**
- * The audio outputs of the settings (`docs/roadmaps/06-settings-gemini.md`, task 3). Both lists
+ * The audio outputs of the settings. Both lists
  * save the id of what is picked, as it is picked. A device that is unplugged is not given up: the
  * system default, or none, stands in for it on the list alone, and the device is selected again
  * by a listing that has it — unless the user chose another meanwhile. A listing that comes late,

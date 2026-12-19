@@ -1,6 +1,6 @@
 /**
- * The starting and the behavior of the window is one block
- * (`docs/roadmaps/07-startup-and-window.md`): two flags of starting with Windows — the second
+ * The starting and the behavior of the window is one block:
+ * two flags of starting with Windows — the second
  * only while the first is on — and two lists of their own, of what the `−` and the × of the
  * title bar do. What the shell does with them is its own (`window.rs` and `autostart.rs` of
  * the Tauri crate). What is checked here is the page: that it offers the block where the two

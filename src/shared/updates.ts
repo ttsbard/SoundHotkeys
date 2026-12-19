@@ -1,6 +1,5 @@
 /**
- * The wire contract of the update checks and the in-app installation
- * (`docs/roadmaps/09-updates.md`).
+ * The wire contract of the update checks and the in-app installation.
  *
  * The backend owns the SemVer comparison and the schedule; every command
  * returns the whole `UpdateStatusDto` snapshot, so the bubble, the card of

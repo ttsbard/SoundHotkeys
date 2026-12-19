@@ -145,8 +145,8 @@ export async function start(transport: Transport): Promise<void> {
 
 	loadQuickSettings(content.settings);
 
-	// The bubble that says a new version is out, under the title bar
-	// (`docs/roadmaps/09-updates.md`): it follows the checks of the backend on its own.
+	// The bubble that says a new version is out, under the title bar:
+	// it follows the checks of the backend on its own.
 	setupUpdateBubble();
 
 	window.events.keybindsStateChanged.addHandler(state => {

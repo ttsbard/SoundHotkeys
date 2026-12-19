@@ -1,6 +1,6 @@
 /**
  * A window made again — after a start, or from the tray — starts from the settings as they are
- * saved (`docs/roadmaps/06-settings-gemini.md`, task 1): nothing is written for the start, and
+ * saved: nothing is written for the start, and
  * the next change is saved from there. The zoom is among them: it is the webview's own scale,
  * which the window is made with.
  */

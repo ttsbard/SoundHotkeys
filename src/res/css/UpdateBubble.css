@@ -1,5 +1,4 @@
-/* The bubble that says a new version is out, under the title bar
-   (`docs/roadmaps/09-updates.md`, stage 3). Shown until the user dismisses it
+/* The bubble that says a new version is out, under the title bar. Shown until the user dismisses it
    for its version; «Details» opens the About dialog, where the release is. */
 
 .update-bubble {

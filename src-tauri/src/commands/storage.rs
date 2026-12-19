@@ -1,6 +1,5 @@
 //! The commands over the folders: where the profile and the sounds are, the opening of both
-//! in the file manager, and the transfer of the sounds to another folder
-//! (`docs/roadmaps/10-folders.md`, after `commands/storage.rs` of `app-tts-v2`).
+//! in the file manager, and the transfer of the sounds to another folder.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};

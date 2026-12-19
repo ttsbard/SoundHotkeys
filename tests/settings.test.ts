@@ -1,7 +1,6 @@
 /**
  * The settings on their own tab: opened by the command under the list of groups, in place of
- * the soundboard; filled with what is saved; and saved from the change itself, field by field
- * (`docs/roadmaps/06-settings-gemini.md`, task 1).
+ * the soundboard; filled with what is saved; and saved from the change itself, field by field.
  */
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";

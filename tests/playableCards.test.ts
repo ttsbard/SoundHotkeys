@@ -1,5 +1,5 @@
 /**
- * The card of a sound (`docs/roadmaps/03-cards.md`): its commands are visible before the
+ * The card of a sound: its commands are visible before the
  * first click, every one of them asks exactly one thing of the backend, and a drag or a
  * closed menu leaves the card as it was. The editor opens from the title and the shortcut,
  * never a recording; the switch plays and stops; the menu gathers the rest.

@@ -1,5 +1,5 @@
 /**
- * The update checks on the window (`docs/roadmaps/09-updates.md`, stage 3): the bubble under
+ * The update checks on the window: the bubble under
  * the title bar, the card of the About dialog, the section of the settings, and the dialog of
  * the installation. The state comes whole from the backend — the mock stages it, and the
  * pieces of the window are held against it.

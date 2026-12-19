@@ -16,8 +16,7 @@ export interface UpdateInstallStart {
 }
 
 /**
- * The progress of the in-app update installation
- * (`docs/roadmaps/09-updates.md`, stage 3).
+ * The progress of the in-app update installation.
  *
  * The pipeline runs detached in the backend: its stages arrive as
  * `updateInstallProgress` events, and this dialog only shows them. Closing the

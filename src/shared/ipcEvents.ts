@@ -45,7 +45,7 @@ class ConcreteEvents {
 	/** The progress of the installation: its stage, and where the download is. */
 	updateInstallProgress: ExposedEvent<UpdateInstallProgressDto> | null = null;
 
-	// The transfer of the sounds to another folder (`docs/roadmaps/10-folders.md`). Emitted
+	// The transfer of the sounds to another folder. Emitted
 	// straight from the Tauri handle, not through the channel of the core.
 	/** The progress of a transfer: its phase, and where the copying is. The attempts are told
 	 * apart by their operation id. */

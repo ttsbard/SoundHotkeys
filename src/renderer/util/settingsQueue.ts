@@ -1,5 +1,5 @@
 /**
- * How the settings are saved (`docs/roadmaps/06-settings-gemini.md`, task 1): as soon as a field
+ * How the settings are saved: as soon as a field
  * changes, and that field alone.
  *
  * One write is on its way at a time. What changes meanwhile waits here, field by field — of a
@@ -23,8 +23,8 @@ import type { ISettingsData, OptionalSettings } from "../../shared/models/dataIn
 import { actionKeys, actionNames, type ActionName } from "../../shared/quickActions";
 
 /** The fields of the settings the settings form writes, by name. The folder the sounds are in
- * is not among them: it is changed only by the transfer of the sounds
- * (`docs/roadmaps/10-folders.md`), and the form only follows what that says of it. */
+ * is not among them: it is changed only by the transfer of the sounds,
+ * and the form only follows what that says of it. */
 export type SettingsField =
 	| "locale"
 	| "theme"

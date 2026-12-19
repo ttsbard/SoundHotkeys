@@ -7,8 +7,8 @@
  * undoes nothing. A save the backend refuses is said, and the field goes back to what is saved
  * unless it changed again meanwhile.
  *
- * The language follows once the backend confirmed the save, without the window being reloaded
- * (`docs/roadmaps/004-localization.md` of the fork); the theme is shown from the pick on, and
+ * The language follows once the backend confirmed the save, without the window being reloaded;
+ * the theme is shown from the pick on, and
  * from then on it is the form that colors the window, with the theme its list shows.
  *
  * The zoom is the webview's own scale, applied as the slider moves, and saved like any other
@@ -19,14 +19,14 @@
  * for it on the list alone, and is selected again by a listing that has it — only a pick of the
  * user replaces it.
  *
- * The starting and the behavior of the window is one block
- * (`docs/roadmaps/07-startup-and-window.md`): two flags of starting with Windows — the second
+ * The starting and the behavior of the window is one block:
+ * two flags of starting with Windows — the second
  * only while the first is on — and two lists of their own, of what the `−` and the × of the
  * title bar do. Under the list of the × is what hiding in the tray means: the application goes
  * on in the background, and the way out is the menu of the tray, `Alt+F4` or the close of the
  * system.
  *
- * The folders are said in one section (`docs/roadmaps/10-folders.md`): where the profile is,
+ * The folders are said in one section: where the profile is,
  * and where the sounds are, each with the way to open it in the file manager. The sounds are
  * moved to another folder — or back to the standard one — only through the dialog of the
  * transfer that opens from «Change…» and «Reset»: the move is confirmed, said while it goes
@@ -93,14 +93,14 @@ export default class SettingsForm extends HTMLElement {
 	private closeDropdown!: Dropdown;
 	private processKeysOnReleaseToggler!: Toggler;
 	/** The paths of the folders, and the reset that is only on while the sounds are somewhere
-	 * but the standard folder (`docs/roadmaps/10-folders.md`). */
+	 * but the standard folder. */
 	private configDirElement!: HTMLSpanElement;
 	private soundsDirElement!: HTMLSpanElement;
 	private resetSoundsButton!: HTMLButtonElement;
 	private storageInfo: StorageInfo | null = null;
 	private zoomElement!: Slider;
 	private zoomHintElement!: HTMLParagraphElement;
-	/** The switches and the interval of the update checks (`docs/roadmaps/09-updates.md`). */
+	/** The switches and the interval of the update checks. */
 	private updatesStartupToggler!: Toggler;
 	private updatesPeriodicToggler!: Toggler;
 	private updatesIntervalElement!: Dropdown;
@@ -335,8 +335,7 @@ export default class SettingsForm extends HTMLElement {
 		behaviorSection.append(this.processKeysOnReleaseToggler);
 
 		// Folders. A row per folder: its path, and the ways to open it — the sounds are moved
-		// only through the dialog the other two buttons of their row open
-		// (`docs/roadmaps/10-folders.md`).
+		// only through the dialog the other two buttons of their row open.
 		const foldersSection = this.createSection(body, "settings.folders");
 		this.addLabel(foldersSection, "settings.folders.configDir");
 		const configRow = document.createElement("div");
@@ -375,7 +374,7 @@ export default class SettingsForm extends HTMLElement {
 		this.zoomHintElement.classList.add("settings-hint");
 		zoomSection.append(this.zoomElement, this.zoomHintElement);
 
-		// The update checks (`docs/roadmaps/09-updates.md`): two independent switches and the
+		// The update checks: two independent switches and the
 		// interval of the periodic one. The section is saved whole, every change as it is made.
 		const updatesSection = this.createSection(body, "settings.updates");
 		this.updatesStartupToggler = this.createToggler("settings.updates.startupCheck");
@@ -447,7 +446,6 @@ export default class SettingsForm extends HTMLElement {
 		// The push-to-talk keys are no trigger hotkey: they run into nothing, and are saved as
 		// recorded, and as cleared.
 		this.pttRecorder.onRecorded.addHandler(({ keys }: KeysRecordedArgs) => {
-			console.info("[rec-debug] pttRecorder.onRecorded", keys);
 			this.save({ pttKeys: keys });
 		});
 		this.pttRecorder.onClear.addHandler(() => { this.save({ pttKeys: [] }); });
@@ -878,7 +876,6 @@ export default class SettingsForm extends HTMLElement {
 	 * the combination says whether it is saved. The quick actions as the form has them count
 	 * in: what changed here and is not saved yet binds, as far as the conflicts go. */
 	private async resolveQuickActionRecorded(name: ActionName, recorder: KeyRecorder, keys: number[], previousKeys: number[]): Promise<void> {
-		console.info("[rec-debug] resolveQuickActionRecorded", { name, keys, previousKeys });
 		const opening = this.openGeneration;
 		const conflicts = await findHotkeyConflicts(keys, { kind: "quickAction", action: name }, this.writer.quickActionKeys());
 		if (conflicts.length === 0) {

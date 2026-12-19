@@ -1,5 +1,5 @@
 /**
- * The state of the recorder while its field sits in a form (`docs/roadmaps/02-recording.md`):
+ * The state of the recorder while its field sits in a form:
  * a recording previews without committing; only one that ends by itself commits, and a
  * cancelled one gives the field what it held.
  *

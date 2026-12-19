@@ -1,5 +1,5 @@
 /**
- * A recording that is taken already (`docs/roadmaps/02-recording.md`): the editors and the
+ * A recording that is taken already: the editors and the
  * settings form ask what becomes of the bindings it runs into — keep both, reassign, or give
  * the recording up. Nothing outside the form changes until the form saves; a cancelled form
  * leaves every binding as it is. The settings form saves as the change is made: there, what a

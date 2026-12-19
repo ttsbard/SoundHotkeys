@@ -161,7 +161,7 @@ ms-settings .settings-notice button {
 	text-transform: uppercase;
 }
 
-/* The folders (`docs/roadmaps/10-folders.md`): a path said with the ways to open it, and —
+/* The folders: a path said with the ways to open it, and —
    for the sounds — to move them somewhere else. A long path breaks anywhere rather than push
    its buttons out of the row. */
 ms-settings .settings-folder {

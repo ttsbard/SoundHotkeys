@@ -1,6 +1,6 @@
 /**
- * The dialog that moves the sounds to another folder, or back to the standard one
- * (`docs/roadmaps/10-folders.md`): it prepares the move, asks for it, says how far the
+ * The dialog that moves the sounds to another folder, or back to the standard one:
+ * it prepares the move, asks for it, says how far the
  * copying is, and blocks its own closing while the sounds are on their way.
  */
 

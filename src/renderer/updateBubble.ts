@@ -1,6 +1,5 @@
 /**
- * The bubble that says a new version is out, under the title bar
- * (`docs/roadmaps/09-updates.md`, stage 3).
+ * The bubble that says a new version is out, under the title bar.
  *
  * The backend pushes the whole update state after every check (`updateStatusChanged`), so a
  * check made in the tray shows here the same way. «Details» opens the About dialog, where the

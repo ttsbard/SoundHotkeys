@@ -1,6 +1,4 @@
-//! The commands of the update checks and the in-app installation
-//! (`docs/roadmaps/09-updates.md`, stage 2). The window learns them with the
-//! stage 3; they are registered and callable meanwhile.
+//! Commands for update checks and installation.
 //!
 //! Every status command returns the full [`UpdateStatusDto`] so the card and
 //! the bubble are always driven by one snapshot. Check failures are reported

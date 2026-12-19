@@ -1,5 +1,5 @@
 /**
- * Hotkeys recorded over one that is taken already (`docs/roadmaps/02-recording.md`): what a
+ * Hotkeys recorded over one that is taken already: what a
  * recorded combination runs into, and what becomes of the bindings it runs into.
  *
  * The editors (`SoundModal`, `GroupModal`, `SoundboardModal`) and the settings form ask for

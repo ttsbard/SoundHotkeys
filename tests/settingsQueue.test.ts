@@ -1,6 +1,6 @@
 /**
- * The queue the settings are saved through (`src/renderer/util/settingsQueue.ts`), on its own
- * (`docs/roadmaps/06-settings-gemini.md`, task 1): one write at a time; what changes meanwhile
+ * The queue the settings are saved through (`src/renderer/util/settingsQueue.ts`), on its own:
+ * one write at a time; what changes meanwhile
  * waits by field, and goes as one patch with the last value of each; a refused write saves
  * nothing of its patch, and is told; nothing but a change is written.
  */

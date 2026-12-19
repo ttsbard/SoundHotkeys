@@ -12,7 +12,11 @@ use crate::state::AppState;
 pub fn start_key_recording_session(
     state: State<'_, AppState>,
 ) -> Result<KeyRecordingSession, CommandError> {
-    state.0.input().start_recording().map_err(CommandError::from)
+    state
+        .0
+        .input()
+        .start_recording()
+        .map_err(CommandError::from)
 }
 
 #[tauri::command]

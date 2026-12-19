@@ -1,5 +1,4 @@
-; Installer hooks of SoundHotkeys, wired in as `bundle.windows.nsis.installerHooks`
-; (`docs/roadmaps/07-startup-and-window.md`).
+; Installer hooks of SoundHotkeys, wired in as `bundle.windows.nsis.installerHooks`.
 ;
 ; The autostart of the application is an entry of the current user, `HKCU\...\Run`, which the
 ; application itself writes and clears from its settings. The installer touches none of it

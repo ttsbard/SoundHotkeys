@@ -1,5 +1,4 @@
-//! The safe transfer of the sounds folder to a new location
-//! (`docs/roadmaps/10-folders.md`, after `storage_transfer.rs` of `app-tts-v2`).
+//! The safe transfer of the sounds folder to a new location.
 //!
 //! The whole of the sounds folder is copied, recursively and in chunks, with the progress
 //! reported per chunk. The source files are deleted only after the copy is complete and the

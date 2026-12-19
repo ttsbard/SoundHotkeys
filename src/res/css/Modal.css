@@ -231,7 +231,7 @@
     display: none;
 }
 
-/* The transfer of the sounds to another folder (`docs/roadmaps/10-folders.md`). Every color
+/* The transfer of the sounds to another folder. Every color
    is a variable of the theme, so the dialog reads the same in the dark and in the light. */
 .sounds-transfer-body {
     display: flex;

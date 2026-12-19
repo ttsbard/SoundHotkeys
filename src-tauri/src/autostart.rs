@@ -1,4 +1,4 @@
-//! Starting the application with Windows (`docs/roadmaps/07-startup-and-window.md`).
+//! Starting the application with Windows.
 //!
 //! The entry is kept in the registry of the current user, `HKCU`, where no elevation is
 //! needed: `Software\Microsoft\Windows\CurrentVersion\Run` holds the command, and
