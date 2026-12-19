@@ -290,8 +290,11 @@ mod registry {
     /// The text of a `REG_SZ`, its trailing zeros gone.
     fn as_text(data: &[u8]) -> String {
         let units: Vec<u16> = data
-            .chunks_exact(2)
-            .map(|unit| u16::from_le_bytes([unit[0], unit[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .copied()
+            .map(u16::from_le_bytes)
             .take_while(|&unit| unit != 0)
             .collect();
         String::from_utf16_lossy(&units)
