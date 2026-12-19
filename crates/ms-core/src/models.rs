@@ -1089,7 +1089,7 @@ fn boolean(data: &Map<String, Value>, key: &str) -> Option<bool> {
 /// and without a flag of the taskbar that is a flag, the same one: with it on, a minimize
 /// went to the tray too.
 fn closing(data: &Map<String, Value>, min_to_tray: bool) -> (CloseAction, bool) {
-    let taskbar = || boolean(data, "minimizeToTaskbar").unwrap_or(!min_to_tray);
+    let taskbar = || boolean(data, "minimizeToTaskbar").unwrap_or(true);
     match string(data, "closeAction") {
         Some("tray") => (CloseAction::Tray, taskbar()),
         Some("minimize") => (CloseAction::Tray, true),
@@ -1841,10 +1841,8 @@ mod tests {
             settings,
             SettingsData {
                 main_device_volume: 0.8,
-                // A profile of an older version says nothing of the taskbar, and the
-                // `minToTray` it does not say either stood for the tray: a minimize went
-                // there, whatever a new profile's default is.
-                minimize_to_taskbar: false,
+                // Without `minimizeToTaskbar`, minimize defaults to the taskbar.
+                minimize_to_taskbar: true,
                 quick_action_keys: BTreeMap::from([
                     (ActionName::ToggleKeybinds, vec![42, 75]),
                     (ActionName::StopSounds, vec![57]),
@@ -1912,11 +1910,12 @@ mod tests {
     }
 
     #[test]
-    fn min_to_tray_of_an_older_version_says_both_ways_of_leaving() {
-        // With it on, both the close and the minimize went to the tray.
+    fn min_to_tray_of_an_older_version_says_close_action_and_minimize_defaults_to_taskbar() {
+        // With `minToTray` on and no `minimizeToTaskbar`, close goes to the tray while minimize
+        // defaults to the taskbar.
         let to_tray: SettingsData = serde_json::from_value(json!({ "minToTray": true })).unwrap();
         assert_eq!(to_tray.close_action, CloseAction::Tray);
-        assert!(!to_tray.minimize_to_taskbar);
+        assert!(to_tray.minimize_to_taskbar);
 
         // With it off, a close ended the application and a minimize was a plain one.
         let no_tray: SettingsData = serde_json::from_value(json!({ "minToTray": false })).unwrap();
@@ -2022,10 +2021,9 @@ mod tests {
             "quickActionStates": { "stopSounds": "on", "toggleKeybinds": false, "playNoises": true }
         }))
         .unwrap();
-        // Both broken settings fall back on what `minToTray` said, and that one is broken too:
-        // a new profile's answers, which are the tray and the tray for a minimize.
+        // Both broken settings fall back on defaults: tray for close, taskbar for minimize.
         assert_eq!(settings.close_action, CloseAction::Tray);
-        assert!(!settings.minimize_to_taskbar);
+        assert!(settings.minimize_to_taskbar);
         assert_eq!(settings.main_device, "default");
         assert_eq!(settings.selected_soundboard, 0);
         assert_eq!(settings.latest_log_viewed, 0);
