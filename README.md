@@ -32,6 +32,8 @@ SoundHotkeys focuses on three things that set it apart from other open-source so
 | [Voxpad](https://github.com/L-at-nnes/Voxpad) | Rust, Slint, `cpal` · GPL-3.0 | Portable `.zip` | Dense native UI (rail, inspector) | Tags & *Play all* for whole board | Manual folder rescan |
 | [Soundux](https://github.com/Soundux/Soundux) | C++, WebView · GPL-3.0 | Installer / portable (rewrite in progress) | Classic WebView tabs | Folder tabs only | Load from folders |
 
+> **Global hotkeys note:** Unlike hook-based tools (`WH_KEYBOARD_LL`), SoundHotkeys uses Windows `RegisterHotKey` so shortcuts do not leak into chats or editors; key pass-through is not currently planned as there is no practical need for it yet.
+
 ### Get started
 
 Download the x64 installer from [the latest release](https://github.com/ttsbard/SoundHotkeys/releases/latest). Open a board, add a clip, then click its name to assign a hotkey.
@@ -69,6 +71,8 @@ SoundHotkeys is licensed under [GNU GPL v3 only](LICENSE). Third-party notices a
 | [RustPad](https://github.com/Atripov/rustpad) | Rust, `egui`, `cpal` · MIT | Только из исходников (alpha) | Клон Soundpad (таблицы, редакторы) | Категории `.spl` (случайный запуск через pipe/CLI) | Нет (импорт `.spl`) |
 | [Voxpad](https://github.com/L-at-nnes/Voxpad) | Rust, Slint, `cpal` · GPL-3.0 | Портативный `.zip` | Плотный нативный (рельса, инспектор) | Теги и *Play all* для всей доски | Ручное пересканирование |
 | [Soundux](https://github.com/Soundux/Soundux) | C++, WebView · GPL-3.0 | Установщик / portable (в переработке) | Классические вкладки WebView | Только вкладки по папкам | Загрузка из папок |
+
+> **О горячих клавишах:** В отличие от аналогов на низкоуровневых хуках (`WH_KEYBOARD_LL`), SoundHotkeys использует системный `RegisterHotKey` — сочетания не печатают лишние символы в чатах и редакторах и не зависят от глобальных хуков; сквозная передача нажатий дальше пока не планируется, так как необходимости в ней на данном этапе не видно.
 
 ### С чего начать
 
