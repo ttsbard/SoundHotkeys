@@ -11,8 +11,16 @@
 //! procedure's acknowledgement. A failed or unacknowledged delivery never falls through to a
 //! second working copy.
 //!
+//! The acknowledgement comes before any work: the `WM_COPYDATA` branch only posts a private
+//! `WM_APP_SHOW` message to the receiver window, and the callback — which can create the main
+//! window and its WebView2 — runs in the ordinary message loop afterwards. Nothing slow runs
+//! inside the input-synchronous `SendMessage` (where COM calls can fail with
+//! `RPC_E_CANTCALLOUT_ININPUTSYNCCALL`), and no panic can unwind across the window procedure's
+//! `extern "system"` boundary: every branch is wrapped in `catch_unwind`.
+//!
 //! Ported from `app-tts-v2` (`src-tauri/src/single_instance.rs`).
 
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -27,9 +35,10 @@ use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{CreateMutexW, Sleep};
 use windows::Win32::UI::WindowsAndMessaging::{
-    ChangeWindowMessageFilterEx, CreateWindowExW, DefWindowProcW, FindWindowW, RegisterClassExW,
-    SendMessageTimeoutW, MSGFLT_ALLOW, SMTO_ABORTIFHUNG, WM_COPYDATA, WNDCLASSEXW, WS_EX_LAYERED,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_OVERLAPPED,
+    ChangeWindowMessageFilterEx, CreateWindowExW, DefWindowProcW, FindWindowW, PostMessageW,
+    RegisterClassExW, SendMessageTimeoutW, MSGFLT_ALLOW, SMTO_ABORTIFHUNG, WM_APP, WM_COPYDATA,
+    WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+    WS_OVERLAPPED,
 };
 
 use crate::native::message_box;
@@ -38,6 +47,11 @@ const MUTEX_NAME: &str = "com.ttsbard.soundhotkeys.single-instance-mutex";
 const WINDOW_CLASS: &str = "com.ttsbard.soundhotkeys.single-instance-wnd";
 const WINDOW_NAME: &str = "com.ttsbard.soundhotkeys.single-instance-target";
 const WM_COPYDATA_SHOW: usize = 0x4D534247; // "MSBG"
+
+/// Private message the `WM_COPYDATA` handler posts to the receiver window so the show callback
+/// runs in the ordinary message loop instead of inside the input-synchronous `WM_COPYDATA`
+/// `SendMessage`. The offset keeps the value inside the app-reserved `WM_APP..=0xBFFF` range.
+const WM_APP_SHOW: u32 = WM_APP + 0x1D53;
 
 /// Value the window procedure returns for an accepted show request; the sender uses it as the
 /// acknowledgement.
@@ -297,23 +311,80 @@ fn create_receiver_window(class_name: &str, window_name: &str) -> Result<(), Rec
 }
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    if msg == WM_COPYDATA && lparam.0 != 0 {
-        let data = &*(lparam.0 as *const COPYDATASTRUCT);
-        if data.dwData == WM_COPYDATA_SHOW && data.cbData >= 4 && !data.lpData.is_null() {
-            // Acknowledge the request; invoke the callback (if registered) or record a pending
-            // show for `register_show_callback`. The callback is cloned inside the lock and
-            // invoked outside it.
-            let callback = SHOW_CALLBACK.lock().ok().and_then(|guard| guard.clone());
-            if let Some(callback) = callback {
-                info!("single-instance: show request received, surfacing main window");
-                callback();
-            } else {
-                PENDING_SHOW.store(true, Ordering::SeqCst);
-            }
-            return LRESULT(SHOW_ACK as isize);
-        }
+    // A panic must never cross this `extern "system"` boundary (it would abort the process):
+    // everything above `DefWindowProcW` is wrapped, and a caught panic falls through to it.
+    let handled = catch_unwind(AssertUnwindSafe(|| match msg {
+        WM_COPYDATA => unsafe { handle_show_copydata(hwnd, lparam) },
+        WM_APP_SHOW => run_deferred_show(),
+        _ => None,
+    }));
+    let result = handled.unwrap_or_else(|payload| {
+        log::error!(
+            "single-instance: the window procedure caught a panic: {}",
+            panic_message(&payload)
+        );
+        None
+    });
+    match result {
+        Some(value) => LRESULT(value as isize),
+        None => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
     }
-    DefWindowProcW(hwnd, msg, wparam, lparam)
+}
+
+/// `WM_COPYDATA` show request: validate the payload, defer the callback by posting
+/// `WM_APP_SHOW` to the same window and acknowledge at once. The second process waits for this
+/// acknowledgement in `SendMessageTimeoutW`, so nothing slow (the main window, WebView2) may
+/// run here.
+unsafe fn handle_show_copydata(hwnd: HWND, lparam: LPARAM) -> Option<usize> {
+    if lparam.0 == 0 {
+        return None;
+    }
+    let data = &*(lparam.0 as *const COPYDATASTRUCT);
+    if data.dwData != WM_COPYDATA_SHOW || data.cbData < 4 || data.lpData.is_null() {
+        return None;
+    }
+    if let Err(error) = PostMessageW(hwnd, WM_APP_SHOW, WPARAM(0), LPARAM(0)) {
+        // The request is acknowledged regardless, so the second copy still exits; this
+        // instance logs why its window will not appear.
+        log::error!("single-instance: the deferred show request could not be posted: {error}");
+    }
+    Some(SHOW_ACK)
+}
+
+/// Deferred `WM_APP_SHOW`: run the callback now, in the ordinary message loop, outside any
+/// `SendMessage`. Without a registered callback yet, the request stays pending for
+/// `register_show_callback`.
+fn run_deferred_show() -> Option<usize> {
+    let callback = SHOW_CALLBACK.lock().ok().and_then(|guard| guard.clone());
+    if let Some(callback) = callback {
+        info!("single-instance: show request received, surfacing main window");
+        run_show_callback(&callback);
+    } else {
+        PENDING_SHOW.store(true, Ordering::SeqCst);
+    }
+    None // The reply of a private posted message is irrelevant; `DefWindowProcW` returns 0.
+}
+
+/// Invoke the show callback, catching a panic: the callback runs from the window procedure, and
+/// an unwind across its `extern "system"` boundary would abort the process.
+fn run_show_callback(callback: &Arc<dyn Fn() + Send + Sync>) {
+    if let Err(payload) = catch_unwind(AssertUnwindSafe(|| callback())) {
+        log::error!(
+            "single-instance: the show callback panicked: {}",
+            panic_message(&payload)
+        );
+    }
+}
+
+/// Best-effort description of a caught panic payload for the log.
+fn panic_message(payload: &Box<dyn std::any::Any + Send>) -> String {
+    if let Some(text) = payload.downcast_ref::<&str>() {
+        (*text).to_owned()
+    } else if let Some(text) = payload.downcast_ref::<String>() {
+        text.clone()
+    } else {
+        "no panic message".to_owned()
+    }
 }
 
 #[cfg(test)]
@@ -326,6 +397,7 @@ mod tests {
     use std::process::{Child, Command, Stdio};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::mpsc::{channel, Receiver};
+    use std::sync::Arc;
     use std::time::{Duration, Instant};
     use windows::Win32::System::Threading::Sleep;
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -483,6 +555,18 @@ mod tests {
                     pump_available();
                 }
             }
+            "panic" => {
+                // The callback panics on purpose; the caught panic must neither abort the
+                // process nor end this message pump.
+                register_show_callback(|| {
+                    println!("__CALLBACK__");
+                    let _ = std::io::stdout().flush();
+                    panic!("intentional single-instance test panic");
+                });
+                unsafe { pump_for(Duration::from_secs(5)) };
+                println!("__PUMPED__");
+                let _ = std::io::stdout().flush();
+            }
             _ => {
                 // "ready" (and delayed discovery, via delay_ms): pump until the parent reaps
                 // us.
@@ -615,6 +699,55 @@ mod tests {
         assert!(
             elapsed < Duration::from_secs(4),
             "discovery exceeded the deadline budget: {elapsed:?}"
+        );
+    }
+
+    #[test]
+    fn panicking_show_callback_is_caught_without_crossing_the_ffi_boundary() {
+        // The guarded invocation must swallow the panic: the callback runs from the window
+        // procedure, and an unwind across its `extern "system"` boundary would abort.
+        let callback: Arc<dyn Fn() + Send + Sync> = Arc::new(|| panic!("intentional test panic"));
+        super::run_show_callback(&callback);
+    }
+
+    #[test]
+    fn show_callback_runs_deferred_and_survives_a_panic() {
+        let (class, name, mut guard, rx) = spawn_receiver("panic", 0);
+        assert!(wait_for_marker(&rx, "__READY__", Duration::from_secs(10)));
+
+        let timing = DeliveryTiming {
+            deadline: Duration::from_secs(5),
+            discovery_interval: Duration::from_millis(20),
+        };
+        // The acknowledgement is sent by the WM_COPYDATA handler itself, before the callback
+        // has run anywhere.
+        let started = Instant::now();
+        let result = deliver_show_request(&class, &name, timing);
+        assert!(
+            matches!(result, Ok(())),
+            "expected acknowledged delivery, got {result:?}"
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(3),
+            "the acknowledgement was not immediate: {:?}",
+            started.elapsed()
+        );
+
+        // The callback runs afterwards, in the child's ordinary message loop.
+        assert!(
+            wait_for_marker(&rx, "__CALLBACK__", Duration::from_secs(10)),
+            "the deferred callback never ran"
+        );
+
+        // The caught panic must not have aborted the child (an unwind across the
+        // `extern "system"` boundary would have), and its pump must have continued.
+        assert!(
+            guard.child.try_wait().expect("child status").is_none(),
+            "the receiver died from the callback panic"
+        );
+        assert!(
+            wait_for_marker(&rx, "__PUMPED__", Duration::from_secs(10)),
+            "the child's pump did not survive the caught panic"
         );
     }
 }

@@ -2,6 +2,7 @@
 //! of them and play nothing: what the core thread does with the soundboards, what the window
 //! hears of it, and in which order everything is stopped.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -10,6 +11,7 @@ use std::time::Duration;
 use ms_core::models::{
     ActionName, BaseData, CloseAction, GroupBusyPolicy, GroupData, GroupMode, KeyRecordingSession,
     Locale, PlayableNode, PlaybackStateData, SettingsData, SoundData, SoundboardData, Theme,
+    UpdateSettings,
 };
 use ms_core::playback::{
     AudioDeviceInfo, AudioLaunchItem, DeviceSlot, InstanceId, OutputTargets, PlaybackEvent,
@@ -26,8 +28,8 @@ use crate::events::{ChannelSink, Message};
 use crate::ipc::{error_code, CommandError};
 use crate::shutdown::{exit_requested, window_gone, AfterWindowGone, ExitVerdict};
 use crate::state::{
-    check_audio_devices, load_profile, toggle_event, App, Core, DeadInput, HotkeyControl,
-    InputControl, InputEngine, Problem, ProblemKind,
+    check_audio_devices, load_profile, toggle_event, undo_change, App, Core, DeadInput,
+    HotkeyControl, InputControl, InputEngine, Problem, ProblemKind,
 };
 use crate::tree;
 use crate::window::{on_close, on_minimize, OnClose, OnMinimize};
@@ -442,6 +444,31 @@ fn package_file(dir: &Path, name: &str, names: &[&str]) -> SoundData {
         base: base(name),
         path,
     }
+}
+
+#[test]
+fn valid_sound_paths_take_their_extensions_in_any_case() {
+    let paths = crate::commands::library::valid_sound_paths(vec![
+        r"C:\Sounds\Airhorn.MP3".to_owned(),
+        r"C:\Sounds\drum.Wav".to_owned(),
+        r"C:\Sounds\crash.OGG".to_owned(),
+        r"C:\Sounds\panel.MSPKG".to_owned(),
+        r"C:\Sounds\notes.txt".to_owned(),
+        r"C:\Sounds\solo.FLAC".to_owned(),
+        String::new(),
+    ]);
+
+    // The audio files and the packages are kept however their extensions are spelled; the
+    // other files, and the empty path, are not.
+    assert_eq!(
+        paths,
+        [
+            r"C:\Sounds\Airhorn.MP3",
+            r"C:\Sounds\drum.Wav",
+            r"C:\Sounds\crash.OGG",
+            r"C:\Sounds\panel.MSPKG",
+        ]
+    );
 }
 
 #[test]
@@ -1653,6 +1680,102 @@ fn a_change_whose_save_fails_is_undone_without_a_toggle_that_came_in_the_meantim
     });
     // The toggle reaches the engines; the change that failed told nothing.
     assert_eq!(h.ui.names(), ["settingsChanged"]);
+}
+
+#[test]
+fn undo_change_rolls_back_every_field_the_settings_serialize() {
+    // Every field holds a value the file keeps, also the ones left out of it when they are
+    // at their default: both ways of starting with Windows, the uuid of the soundboard, and
+    // a zoom off 100%.
+    let before = SettingsData {
+        close_action: CloseAction::Exit,
+        minimize_to_taskbar: false,
+        start_on_windows_login: true,
+        start_minimized_to_tray: true,
+        main_device: "main-before".to_owned(),
+        secondary_device: "secondary-before".to_owned(),
+        main_device_volume: 0.25,
+        secondary_device_volume: 0.5,
+        selected_soundboard: 2,
+        selected_soundboard_uuid: Some("board-before".to_owned()),
+        latest_log_viewed: 3,
+        show_sound_drag_tutorial: true,
+        sounds_location: PathBuf::from("sounds-before"),
+        ptt_keys: vec![17, 42],
+        process_keys_on_release: true,
+        window_size: vec![800.0, 600.0],
+        window_position: vec![10.0, 20.0],
+        window_is_maximized: true,
+        quick_action_keys: BTreeMap::from([(ActionName::StopSounds, vec![7])]),
+        quick_action_states: BTreeMap::from([(ActionName::ToggleKeybinds, true)]),
+        locale: Locale::Ru,
+        theme: Theme::Light,
+        zoom_factor: 1.5,
+        updates: UpdateSettings {
+            startup_check_enabled: false,
+            periodic_check_enabled: true,
+            check_interval_days: 3,
+        },
+    };
+    // Every field named: a field the settings gain that this literal misses is a compile
+    // error here, and the field goes into `undo_change` with it.
+    let after = SettingsData {
+        close_action: CloseAction::Tray,
+        minimize_to_taskbar: true,
+        start_on_windows_login: false,
+        start_minimized_to_tray: false,
+        main_device: "main-after".to_owned(),
+        secondary_device: "secondary-after".to_owned(),
+        main_device_volume: 0.75,
+        secondary_device_volume: 0.125,
+        selected_soundboard: 0,
+        selected_soundboard_uuid: Some("board-after".to_owned()),
+        latest_log_viewed: 4,
+        show_sound_drag_tutorial: false,
+        sounds_location: PathBuf::from("sounds-after"),
+        ptt_keys: vec![1],
+        process_keys_on_release: false,
+        window_size: vec![1024.0, 768.0],
+        window_position: vec![30.0, 40.0],
+        window_is_maximized: false,
+        quick_action_keys: BTreeMap::from([(ActionName::PlayRandomSound, vec![9])]),
+        quick_action_states: BTreeMap::from([(ActionName::ToggleKeybinds, false)]),
+        locale: Locale::En,
+        theme: Theme::Dark,
+        zoom_factor: 2.5,
+        updates: UpdateSettings {
+            startup_check_enabled: true,
+            periodic_check_enabled: false,
+            check_interval_days: 7,
+        },
+    };
+
+    let before_json = serde_json::to_value(&before).unwrap();
+    let after_json = serde_json::to_value(&after).unwrap();
+    // The change moved every key the settings serialize: one that stood still would be left
+    // by the undo, and the test would not see it missed.
+    for (key, value) in before_json.as_object().unwrap() {
+        assert_ne!(
+            after_json.get(key),
+            Some(value),
+            "the change did not move {key}"
+        );
+    }
+
+    // What the change moved goes back: the settings that come out of the undo are the ones
+    // that went into the change, every key of them.
+    let rolled = {
+        let mut settings = after.clone();
+        undo_change(&mut settings, &before, &after);
+        settings
+    };
+    let rolled_json = serde_json::to_value(&rolled).unwrap();
+    assert_eq!(
+        rolled_json.as_object().unwrap().keys().collect::<Vec<_>>(),
+        before_json.as_object().unwrap().keys().collect::<Vec<_>>(),
+        "the undo left a key of the settings behind"
+    );
+    assert_eq!(rolled_json, before_json);
 }
 
 #[test]

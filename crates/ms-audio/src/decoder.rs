@@ -90,7 +90,7 @@ enum Status {
     Complete,
     /// The decoder gave up; the frames it had are all there is.
     Failed(String),
-    /// The sound was stopped before it started, and no decoder goes on with it.
+    /// The sound was stopped, and no decoder goes on with it.
     Cancelled,
 }
 
@@ -187,7 +187,7 @@ impl PcmBuffer {
         }
     }
 
-    /// Whether the sound was stopped before it started.
+    /// Whether the sound was stopped and no decoder goes on with it.
     pub fn is_cancelled(&self) -> bool {
         self.lock().status == Status::Cancelled
     }
@@ -205,8 +205,24 @@ impl PcmBuffer {
 
     /// Appends whole interleaved frames.
     pub fn push(&self, samples: &[Samples]) {
+        let fill = self.lock();
+        self.append(fill, samples);
+    }
+
+    /// Appends whole interleaved frames of a decoder that is still at it: `false` when the
+    /// sound was cancelled meanwhile, and nothing was kept of the frames.
+    pub fn push_if_active(&self, samples: &[Samples]) -> bool {
+        let fill = self.lock();
+        if fill.status != Status::Filling {
+            return false;
+        }
+        self.append(fill, samples);
+        true
+    }
+
+    /// Appends the frames to the fill the lock was taken for.
+    fn append(&self, mut fill: MutexGuard<'_, Fill>, samples: &[Samples]) {
         debug_assert!(samples.len().is_multiple_of(self.channels));
-        let mut fill = self.lock();
         debug_assert!(fill.status == Status::Filling);
 
         let capacity = BLOCK_FRAMES * self.channels;
@@ -242,9 +258,13 @@ impl PcmBuffer {
         }
     }
 
-    /// Tells the decoder of a sound that was stopped before it started to stop.
+    /// Tells the decoder of a sound that was stopped to stop, while it is still at it: a
+    /// buffer that is complete or failed stays what it is.
     pub fn cancel(&self) {
-        self.lock().status = Status::Cancelled;
+        let mut fill = self.lock();
+        if fill.status == Status::Filling {
+            fill.status = Status::Cancelled;
+        }
     }
 
     /// Copies frames `from..to` of the file, interleaved, to `out`; what was not decoded yet
@@ -789,7 +809,24 @@ mod tests {
         assert_eq!(pcm.failure(), Some("broken".to_owned()));
 
         pcm.cancel();
+        assert_eq!(pcm.failure(), Some("broken".to_owned()));
+
+        // A cancel stops a decoder that is still filling, and nothing else.
+        let pcm = PcmBuffer::empty(44_100, 1, None);
+        pcm.cancel();
         assert!(pcm.is_cancelled());
         assert_eq!(pcm.failure(), None);
+    }
+
+    #[test]
+    fn a_cancelled_buffer_takes_no_more_frames() {
+        let pcm = PcmBuffer::empty(44_100, 1, None);
+        assert!(pcm.push_if_active(&[0.25, -0.25]));
+        assert_eq!(pcm.frames(), 2);
+
+        pcm.cancel();
+        assert!(pcm.is_cancelled());
+        assert!(!pcm.push_if_active(&[0.5, -0.5]));
+        assert_eq!(pcm.frames(), 2, "a cancelled buffer keeps what it had");
     }
 }

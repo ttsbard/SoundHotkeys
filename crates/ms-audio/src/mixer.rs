@@ -448,9 +448,15 @@ fn gain(device_volume: f32, sound_volume: f32) -> f32 {
     (device_volume * sound_volume).clamp(0.0, 1.0).powi(2)
 }
 
-/// The clipping limiter of a device: the sum of the tracks stays within what it can play.
+/// The clipping limiter of a device: the sum of the tracks stays within what it can play. A
+/// broken decoder can hand out `NaN` or `±Inf`, and `clamp` keeps `NaN` as it is, so what is
+/// not finite is silenced instead of reaching the device.
 fn limit(sample: f32) -> f32 {
-    sample.clamp(-1.0, 1.0)
+    if sample.is_finite() {
+        sample.clamp(-1.0, 1.0)
+    } else {
+        0.0
+    }
 }
 
 /// Fits a cursor between the rate of its file and that of its device.
@@ -671,6 +677,49 @@ mod tests {
 
         // A device without a stream is silent.
         assert!(all_are(&render(&mut mixer, SECONDARY, MONO_48, 4), 0.0));
+    }
+
+    #[test]
+    fn the_limiter_silences_what_is_not_finite() {
+        // `f32::clamp` keeps NaN as it is, so the limiter replaces it with silence.
+        assert_eq!(limit(f32::NAN), 0.0);
+        assert_eq!(limit(f32::INFINITY), 0.0);
+        assert_eq!(limit(f32::NEG_INFINITY), 0.0);
+
+        // The finite ones still clip.
+        assert_eq!(limit(1.5), 1.0);
+        assert_eq!(limit(-1.5), -1.0);
+        assert_eq!(limit(0.5), 0.5);
+    }
+
+    #[test]
+    fn non_finite_samples_of_a_file_stay_off_the_device() {
+        // A broken decoder handed out NaN and Inf: they are summed into the output as they
+        // are, and the limiter has to turn them into silence. Built with `push`, since
+        // `from_samples` is not to be handed them even in a test.
+        let buffer = PcmBuffer::empty(48_000, 1, None);
+        buffer.push(&[f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 0.25, -0.25]);
+        buffer.finish();
+        let mut mixer = Mixer::new();
+        mixer.activate_bus(MAIN, MONO_48);
+        mixer.add_track(id("broken"), Arc::new(buffer), 1.0, false);
+
+        let out = render(&mut mixer, MAIN, MONO_48, 5);
+        assert_eq!(out, vec![0.0, 0.0, 0.0, 0.25, -0.25]);
+        assert!(out
+            .iter()
+            .all(|sample| sample.is_finite() && (-1.0..=1.0).contains(sample)));
+
+        // Summed with a playing track, NaN silences only its own sample: 0.5 and NaN make
+        // NaN, and the limiter keeps the output finite.
+        let mut mixer = Mixer::new();
+        mixer.activate_bus(MAIN, MONO_48);
+        constant(&mut mixer, "good", 0.5, 5);
+        let buffer = PcmBuffer::empty(48_000, 1, None);
+        buffer.push(&[f32::NAN; 5]);
+        buffer.finish();
+        mixer.add_track(id("nan"), Arc::new(buffer), 1.0, false);
+        assert!(all_are(&render(&mut mixer, MAIN, MONO_48, 5), 0.0));
     }
 
     #[test]

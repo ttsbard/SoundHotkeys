@@ -126,3 +126,18 @@ where
 {
     on_core(app, move |core| work(core).map_err(Into::into)).await?
 }
+
+/// Has the thread pool of the runtime run the work of a command that asks the system — the
+/// file manager, the browser — which takes as long as the system pleases: a sleeping drive or
+/// a waiting program holds up a thread of the pool, and not the thread of the event loop.
+/// `Err` when the thread that ran the work was lost: the application is exiting.
+pub(crate) async fn on_blocking<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, CommandError> {
+    match spawn_blocking(work).await {
+        Ok(answer) => Ok(answer),
+        Err(error) => Err(CommandError::unknown(format!(
+            "the thread that ran the work was lost: {error}"
+        ))),
+    }
+}

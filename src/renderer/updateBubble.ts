@@ -12,6 +12,7 @@
 
 import { bindLanguage, t } from "../i18n";
 import { panelReleaseOf, type ReleaseInfoDto, type UpdateStatusDto } from "../shared/updates";
+import { MSModal } from "./modals";
 
 /** Binds the bubble to the events of the backend. Called once, when the window starts. */
 export function setupUpdateBubble(): void {
@@ -37,8 +38,7 @@ export function setupUpdateBubble(): void {
 	}
 
 	detailsButton.addEventListener("click", () => {
-		// Loaded as it is opened: the dialogs of the shell are not kept in the page.
-		void import("./modals").then(({ MSModal }) => void new MSModal().open());
+		void new MSModal().open();
 	});
 	closeButton.addEventListener("click", () => {
 		const version = release?.version;

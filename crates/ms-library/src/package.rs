@@ -20,7 +20,7 @@ use std::{
     collections::{HashMap, HashSet},
     ffi::OsStr,
     fs::{self, File},
-    io::{self, Cursor, Read, Seek, Write},
+    io::{self, Read, Seek, Write},
     path::{Component, Path, PathBuf},
 };
 
@@ -32,7 +32,8 @@ use serde::{Deserialize, Serialize};
 use zip::{result::ZipError, write::SimpleFileOptions, CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::{
-    importer::create_without_replacing, paths::path_key, persistence::replace_file_atomically, tree,
+    importer::create_without_replacing, paths::path_key, persistence::replace_file_atomically_with,
+    tree,
 };
 
 /// The file extension of a package.
@@ -57,23 +58,36 @@ struct PackageManifest {
     soundboard: SoundboardData,
 }
 
-/// A package that was packed, and the files it could not contain.
-#[derive(Debug)]
-pub struct ExportedPackage {
-    /// The archive, ready to be saved or handed out.
-    pub bytes: Vec<u8>,
-    /// The files of sounds that could not be read and were left out.
-    pub missing: Vec<PathBuf>,
-}
-
-/// Packs a soundboard and the files of its sounds into a package.
+/// Packs a soundboard into a `.mspkg` file, whole or not at all: the archive is written
+/// straight into the temporary file of the atomic replacement (see
+/// `replace_file_atomically_with`), so no whole package is held in memory however large it
+/// is, and the file is renamed over its destination only when the package is complete.
+/// Returns the files that could not be packed.
 ///
 /// A sound whose file cannot be read (it is gone, or held by another program) is left out of
-/// the package and listed in [`ExportedPackage::missing`]: what the package holds plays. The
-/// linked folder is not exported. Packing the same soundboard twice gives the same bytes.
-pub fn export_package(soundboard: &SoundboardData) -> Result<ExportedPackage, CoreError> {
+/// the package and listed in what comes back: what the package holds plays. The linked
+/// folder is not exported. Packing the same soundboard twice gives the same bytes.
+pub fn export_package_to_file(
+    soundboard: &SoundboardData,
+    path: impl AsRef<Path>,
+) -> Result<Vec<PathBuf>, CoreError> {
+    let path = path.as_ref();
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let mut missing = Vec::new();
+    replace_file_atomically_with(path, |file| {
+        missing = pack_into(soundboard, file)?;
+        Ok(())
+    })?;
+    Ok(missing)
+}
+
+/// Packs a soundboard and the files of its sounds into `file`, closing the archive before
+/// it returns. Returns the files that could not be packed.
+fn pack_into(soundboard: &SoundboardData, file: &mut File) -> Result<Vec<PathBuf>, CoreError> {
     let mut packer = Packer {
-        archive: ZipWriter::new(Cursor::new(Vec::new())),
+        archive: ZipWriter::new(file),
         options: SimpleFileOptions::default().compression_method(CompressionMethod::Deflated),
         entries: HashMap::new(),
         names: HashSet::new(),
@@ -103,26 +117,8 @@ pub fn export_package(soundboard: &SoundboardData) -> Result<ExportedPackage, Co
         .start_file(MANIFEST_ENTRY, packer.options)
         .map_err(from_zip)?;
     packer.archive.write_all(&json)?;
-    let bytes = packer.archive.finish().map_err(from_zip)?.into_inner();
-    Ok(ExportedPackage {
-        bytes,
-        missing: packer.missing,
-    })
-}
-
-/// Packs a soundboard into a `.mspkg` file, whole or not at all (see
-/// [`replace_file_atomically`]). Returns the files that could not be packed.
-pub fn export_package_to_file(
-    soundboard: &SoundboardData,
-    path: impl AsRef<Path>,
-) -> Result<Vec<PathBuf>, CoreError> {
-    let path = path.as_ref();
-    let exported = export_package(soundboard)?;
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    replace_file_atomically(path, &exported.bytes)?;
-    Ok(exported.missing)
+    packer.archive.finish().map_err(from_zip)?;
+    Ok(packer.missing)
 }
 
 /// Unpacks a package into `sounds_dir` and returns its soundboard, with its sounds pointing at
@@ -219,8 +215,8 @@ fn is_entry_reference(name: &str) -> bool {
 }
 
 /// Packs the files of the sounds into the archive.
-struct Packer {
-    archive: ZipWriter<Cursor<Vec<u8>>>,
+struct Packer<'a> {
+    archive: ZipWriter<&'a mut File>,
     options: SimpleFileOptions,
     /// The entry a file was packed under, by the identity of the file.
     entries: HashMap<PathBuf, String>,
@@ -230,7 +226,7 @@ struct Packer {
     missing: Vec<PathBuf>,
 }
 
-impl Packer {
+impl Packer<'_> {
     /// The node as the manifest holds it, with its sounds pointing at their entries; `None`
     /// for a sound without a file that can be read.
     fn pack_node(&mut self, node: &PlayableNode) -> Result<Option<PlayableNode>, CoreError> {
@@ -342,7 +338,7 @@ impl<R: Read + Seek> Unpacker<'_, R> {
     }
 
     fn extract(&mut self, name: &str, path: &Path) -> io::Result<()> {
-        let mut entry = match self.archive.by_name(name) {
+        let entry = match self.archive.by_name(name) {
             Ok(entry) => entry,
             Err(ZipError::FileNotFound) => {
                 return Err(io::Error::other(format!(
@@ -357,14 +353,14 @@ impl<R: Read + Seek> Unpacker<'_, R> {
             )));
         }
         // A package that claims more than any soundboard holds is not unpacked to find out.
-        if entry.size() > MAX_UNPACKED_BYTES {
+        let entry_size = entry.size();
+        if entry_size > MAX_UNPACKED_BYTES {
             return Err(io::Error::other(format!(
                 "\"{name}\" is too large for a sound."
             )));
         }
         // Taken at its word before it is read: the files before it and this one must stay
         // within what a soundboard holds together.
-        let entry_size = entry.size();
         if self.total_unpacked.saturating_add(entry_size) > MAX_TOTAL_UNPACKED_BYTES {
             return Err(io::Error::other(format!(
                 "\"{name}\" is too much for one package together with the files before it."
@@ -372,7 +368,19 @@ impl<R: Read + Seek> Unpacker<'_, R> {
         }
         self.total_unpacked = self.total_unpacked.saturating_add(entry_size);
         let mut file = File::options().write(true).create_new(true).open(path)?;
-        let unpacked = io::copy(&mut entry, &mut file).and_then(|_| file.sync_all());
+        // The header is taken at its word only while it is read: the archive never cuts the
+        // data at the size it claims, so a forged header is stopped one byte past its claim.
+        let mut limited = entry.take(entry_size + 1);
+        let copied = io::copy(&mut limited, &mut file);
+        if matches!(&copied, Ok(copied) if *copied > entry_size) {
+            // What was written of the lie is no sound.
+            drop(file);
+            let _ = fs::remove_file(path);
+            return Err(io::Error::other(format!(
+                "\"{name}\" holds more than its header says."
+            )));
+        }
+        let unpacked = copied.map(|_| ()).and_then(|_| file.sync_all());
         drop(file);
         if let Err(error) = unpacked {
             // What a damaged entry left behind is no sound.
@@ -385,6 +393,8 @@ impl<R: Read + Seek> Unpacker<'_, R> {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Cursor;
+
     use ms_core::models::{BaseData, GroupBusyPolicy, GroupMode};
     use serde_json::{json, Value};
 
@@ -452,15 +462,24 @@ mod tests {
         (dir, board, files)
     }
 
-    fn entry_names(bytes: &[u8]) -> Vec<String> {
-        let archive = ZipArchive::new(Cursor::new(bytes)).unwrap();
+    /// The soundboard packed into a `.mspkg` in a folder of its own: the folder, the path of
+    /// the package, and the files that could not be packed.
+    fn packed(board: &SoundboardData) -> (tempfile::TempDir, PathBuf, Vec<PathBuf>) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("panel.mspkg");
+        let missing = export_package_to_file(board, &path).unwrap();
+        (dir, path, missing)
+    }
+
+    fn entry_names(package: &Path) -> Vec<String> {
+        let archive = ZipArchive::new(File::open(package).unwrap()).unwrap();
         let mut names: Vec<String> = archive.file_names().map(str::to_owned).collect();
         names.sort();
         names
     }
 
-    fn manifest_of(bytes: &[u8]) -> Value {
-        let mut archive = ZipArchive::new(Cursor::new(bytes)).unwrap();
+    fn manifest_of(package: &Path) -> Value {
+        let mut archive = ZipArchive::new(File::open(package).unwrap()).unwrap();
         let manifest = archive.by_name(MANIFEST_ENTRY).unwrap();
         serde_json::from_reader(manifest).unwrap()
     }
@@ -520,12 +539,12 @@ mod tests {
         let (_dir, board, files) = sample();
         let sounds_dir = tempfile::tempdir().unwrap();
 
-        let exported = export_package(&board).unwrap();
-        assert!(exported.missing.is_empty());
+        let (_package_dir, package, missing) = packed(&board);
+        assert!(missing.is_empty());
 
         // The layout of the format: the manifest, and the files under sounds/.
         assert_eq!(
-            entry_names(&exported.bytes),
+            entry_names(&package),
             [
                 "soundboard.json",
                 "sounds/airhorn.mp3",
@@ -533,23 +552,22 @@ mod tests {
                 "sounds/drum.mp3"
             ]
         );
-        let manifest = manifest_of(&exported.bytes);
+        let manifest = manifest_of(&package);
         assert_eq!(manifest["format"], 1);
-        let packed = &manifest["soundboard"];
-        assert_eq!(packed["uuid"], "BOARD");
+        let packed_board = &manifest["soundboard"];
+        assert_eq!(packed_board["uuid"], "BOARD");
         assert_eq!(
-            packed["linkedFolder"],
+            packed_board["linkedFolder"],
             Value::Null,
             "a package stands on its own"
         );
-        assert_eq!(packed["sounds"][0]["path"], "sounds/airhorn.mp3");
+        assert_eq!(packed_board["sounds"][0]["path"], "sounds/airhorn.mp3");
         assert_eq!(
-            packed["sounds"][1]["playables"][0]["path"],
+            packed_board["sounds"][1]["playables"][0]["path"],
             "sounds/applause.wav"
         );
 
-        let imported =
-            import_package(Cursor::new(exported.bytes.as_slice()), sounds_dir.path()).unwrap();
+        let imported = import_package(File::open(&package).unwrap(), sounds_dir.path()).unwrap();
 
         assert_eq!(
             list_dir(sounds_dir.path()),
@@ -593,10 +611,9 @@ mod tests {
     #[test]
     fn packing_the_same_soundboard_twice_gives_the_same_package() {
         let (_dir, board, _files) = sample();
-        assert_eq!(
-            export_package(&board).unwrap().bytes,
-            export_package(&board).unwrap().bytes
-        );
+        let (_first_dir, first, _first_missing) = packed(&board);
+        let (_second_dir, second, _second_missing) = packed(&board);
+        assert_eq!(fs::read(&first).unwrap(), fs::read(&second).unwrap());
     }
 
     #[test]
@@ -607,8 +624,7 @@ mod tests {
 
         assert!(export_package_to_file(&board, &path).unwrap().is_empty());
 
-        let bytes = fs::read(&path).unwrap();
-        assert_eq!(entry_names(&bytes).len(), 4);
+        assert_eq!(entry_names(&path).len(), 4);
         assert!(list_dir(&dir.path().join("export")) == ["panel.mspkg"]);
 
         // From the file, the way the application opens one.
@@ -632,14 +648,11 @@ mod tests {
             ],
         ));
 
-        let exported = export_package(&board).unwrap();
+        let (_package_dir, package, missing) = packed(&board);
 
-        assert_eq!(exported.missing, vec![gone, nowhere]);
-        let imported = import_package(
-            Cursor::new(exported.bytes.as_slice()),
-            &dir.path().join("unpacked"),
-        )
-        .unwrap();
+        assert_eq!(missing, vec![gone, nowhere]);
+        let imported =
+            import_package(File::open(&package).unwrap(), &dir.path().join("unpacked")).unwrap();
         // The sounds without a file are not in the package; a group keeps the children that have one.
         assert_eq!(
             sounds_of(&imported)
@@ -671,13 +684,13 @@ mod tests {
         };
         let sounds_dir = dir.path().join("sounds");
 
-        let exported = export_package(&board).unwrap();
+        let (_package_dir, package, _missing) = packed(&board);
         assert_eq!(
-            entry_names(&exported.bytes),
+            entry_names(&package),
             ["soundboard.json", "sounds/shared.mp3"]
         );
 
-        let imported = import_package(Cursor::new(exported.bytes.as_slice()), &sounds_dir).unwrap();
+        let imported = import_package(File::open(&package).unwrap(), &sounds_dir).unwrap();
         let paths: HashSet<PathBuf> = sounds_of(&imported)
             .into_iter()
             .map(|(_, path)| path)
@@ -706,13 +719,13 @@ mod tests {
         };
         let sounds_dir = dir.path().join("sounds");
 
-        let exported = export_package(&board).unwrap();
+        let (_package_dir, package, _missing) = packed(&board);
         assert_eq!(
-            entry_names(&exported.bytes),
+            entry_names(&package),
             ["soundboard.json", "sounds/x (1).mp3", "sounds/x.mp3"]
         );
 
-        let imported = import_package(Cursor::new(exported.bytes.as_slice()), &sounds_dir).unwrap();
+        let imported = import_package(File::open(&package).unwrap(), &sounds_dir).unwrap();
         for ((_, path), content) in sounds_of(&imported).iter().zip(["from a", "from b"]) {
             assert_eq!(read(path), content);
         }
@@ -729,9 +742,8 @@ mod tests {
         )
         .unwrap();
 
-        let exported = export_package(&board).unwrap();
-        let imported =
-            import_package(Cursor::new(exported.bytes.as_slice()), sounds_dir.path()).unwrap();
+        let (_package_dir, package, _missing) = packed(&board);
+        let imported = import_package(File::open(&package).unwrap(), sounds_dir.path()).unwrap();
 
         assert_eq!(
             read(&sounds_dir.path().join("airhorn.mp3")),
@@ -750,12 +762,10 @@ mod tests {
     fn a_package_imported_twice_gives_two_soundboards_of_their_own() {
         let (_dir, board, _files) = sample();
         let sounds_dir = tempfile::tempdir().unwrap();
-        let exported = export_package(&board).unwrap();
+        let (_package_dir, package, _missing) = packed(&board);
 
-        let first =
-            import_package(Cursor::new(exported.bytes.as_slice()), sounds_dir.path()).unwrap();
-        let second =
-            import_package(Cursor::new(exported.bytes.as_slice()), sounds_dir.path()).unwrap();
+        let first = import_package(File::open(&package).unwrap(), sounds_dir.path()).unwrap();
+        let second = import_package(File::open(&package).unwrap(), sounds_dir.path()).unwrap();
 
         // Their uuids do not meet, so each starts its own cycles.
         assert!(uuids_of(&first)
@@ -850,21 +860,34 @@ mod tests {
     }
 
     /// A stored package holding `manifest` and a one-byte file under each of `sounds`, which
-    /// claim to unpack to `claimed` bytes each: the sizes of the central directory are
-    /// rewritten, which is where an archive says what its entries hold.
+    /// claim to unpack to `claimed` bytes each.
     fn zip_claiming(manifest: &[u8], sounds: &[&str], claimed: u32) -> Vec<u8> {
-        const SIGNATURE: [u8; 4] = 0x0201_4b50u32.to_le_bytes();
-        let mut bytes = zip_of(
+        let package = zip_of(
             std::iter::once((MANIFEST_ENTRY, manifest))
                 .chain(sounds.iter().map(|name| (*name, "x".as_bytes())))
                 .collect::<Vec<_>>()
                 .as_slice(),
         );
+        with_claimed_sizes(&package, |name, size| {
+            // The manifest is left as it is: it is read before any sound.
+            if name != MANIFEST_ENTRY.as_bytes() {
+                size.copy_from_slice(&claimed.to_le_bytes());
+            }
+        })
+    }
+
+    /// Rewrites what the central directory of `package` claims its entries unpack to: `adjust`
+    /// gets every entry's name and its uncompressed-size field to write over, which is where
+    /// an archive says what its entries hold.
+    fn with_claimed_sizes(package: &[u8], adjust: impl Fn(&[u8], &mut [u8])) -> Vec<u8> {
+        const SIGNATURE: [u8; 4] = 0x0201_4b50u32.to_le_bytes();
+        const HEADER: usize = 46;
+        let mut bytes = package.to_vec();
         let mut at = bytes
             .windows(SIGNATURE.len())
             .position(|window| window == SIGNATURE)
             .expect("a central directory");
-        while bytes.len() - at >= 46 {
+        while bytes.len() - at >= HEADER {
             let word = |offset: usize| {
                 u32::from_le_bytes(bytes[at + offset..at + offset + 4].try_into().unwrap())
             };
@@ -876,11 +899,11 @@ mod tests {
             let name = word(28) as usize;
             let extra = word(30) as usize;
             let comment = word(32) as usize;
-            // The manifest is left as it is: it is read before any sound.
-            if &bytes[at + 46..at + 46 + name] != MANIFEST_ENTRY.as_bytes() {
-                bytes[at + 24..at + 28].copy_from_slice(&claimed.to_le_bytes());
-            }
-            at += 46 + name + extra + comment;
+            let entry_name = bytes[at + HEADER..at + HEADER + name].to_vec();
+            let mut size = bytes[at + 24..at + 28].to_vec();
+            adjust(&entry_name, &mut size);
+            bytes[at + 24..at + 28].copy_from_slice(&size);
+            at += HEADER + name + extra + comment;
         }
         bytes
     }
@@ -921,11 +944,11 @@ mod tests {
     #[test]
     fn a_damaged_file_takes_the_whole_package_down_with_it() {
         let (_dir, board, _files) = sample();
-        let exported = export_package(&board).unwrap();
+        let (_package_dir, package, _missing) = packed(&board);
         let sounds_dir = tempfile::tempdir().unwrap();
 
         // A byte of one audio entry goes bad, the way a broken download or disk gives it.
-        let mut bytes = exported.bytes.clone();
+        let mut bytes = fs::read(&package).unwrap();
         let start = {
             let mut archive = ZipArchive::new(Cursor::new(&bytes)).unwrap();
             let entry = archive.by_name("sounds/drum.mp3").unwrap();
@@ -942,5 +965,48 @@ mod tests {
         );
         // The sounds that were fine before it are not left behind either.
         assert!(list_dir(sounds_dir.path()).is_empty());
+    }
+
+    #[test]
+    fn a_header_that_lies_about_its_size_is_found_out_while_reading() {
+        let (_dir, board, _files) = sample();
+        let (package_dir, package, _missing) = packed(&board);
+        let sounds_dir = tempfile::tempdir().unwrap();
+
+        // The header of every file is rewritten down to a few bytes; the data is what a real
+        // export packed, and decompresses to far more than the header admits. A claim this
+        // small passes every check, so only the read itself can find the lie out.
+        let original = fs::read(&package).unwrap();
+        let forged = with_claimed_sizes(&original, |name, size| {
+            if name.starts_with(b"sounds/") {
+                size.copy_from_slice(&4u32.to_le_bytes());
+            }
+        });
+        let forged_path = package_dir.path().join("forged.mspkg");
+        fs::write(&forged_path, &forged).unwrap();
+
+        let error =
+            import_package(File::open(&forged_path).unwrap(), sounds_dir.path()).unwrap_err();
+
+        assert!(
+            error.to_string().contains("more than its header says"),
+            "{error}"
+        );
+        // What was written of the lying entry is not left behind.
+        assert!(list_dir(sounds_dir.path()).is_empty());
+    }
+
+    #[test]
+    fn a_failed_export_leaves_no_temporary_file_behind() {
+        let (_dir, board, _files) = sample();
+        let dir = tempfile::tempdir().unwrap();
+        // The destination is taken by a folder: nothing can be renamed over it.
+        let destination = dir.path().join("taken");
+        fs::create_dir(&destination).unwrap();
+
+        assert!(export_package_to_file(&board, &destination).is_err());
+
+        // The folder stands, and no temporary file is left next to it.
+        assert!(list_dir(dir.path()) == ["taken"]);
     }
 }

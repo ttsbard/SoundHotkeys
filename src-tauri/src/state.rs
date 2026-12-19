@@ -325,11 +325,14 @@ pub(crate) fn undo_change(
     undo!(
         close_action,
         minimize_to_taskbar,
+        start_on_windows_login,
+        start_minimized_to_tray,
         main_device,
         secondary_device,
         main_device_volume,
         secondary_device_volume,
         selected_soundboard,
+        selected_soundboard_uuid,
         latest_log_viewed,
         show_sound_drag_tutorial,
         sounds_location,
@@ -341,6 +344,7 @@ pub(crate) fn undo_change(
         locale,
         theme,
         zoom_factor,
+        updates,
     );
     // The quick actions go by key: only the ones this change moved are put back, and what a
     // hotkey toggled for another action meanwhile stays.

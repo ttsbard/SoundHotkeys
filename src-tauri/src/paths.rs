@@ -2,6 +2,8 @@
 
 use std::path::PathBuf;
 
+use ms_library::paths::extension_matches;
+
 /// User configuration root (%APPDATA% on Windows).
 pub fn app_data() -> Option<PathBuf> {
     dirs::config_dir()
@@ -48,11 +50,11 @@ pub fn name_from_path(path: &str) -> &str {
     &name[..name.len() - extension.len()]
 }
 
-/// Whether a path names a file of one of the `extensions`, as they are spelled: `Airhorn.MP3`
-/// is not among `mp3`.
+/// Whether a path names a file of one of the `extensions`, however they are spelled:
+/// `Airhorn.MP3` is among `mp3`.
 pub fn has_extension(path: &str, extensions: &[&str]) -> bool {
     let found = extension(path);
-    found.len() > 1 && extensions.contains(&&found[1..])
+    found.len() > 1 && extension_matches(&found[1..], extensions)
 }
 
 /// A path with the separators of the platform, as `Utils.parsePath` leaves it: the directory
@@ -137,8 +139,11 @@ mod tests {
         assert_eq!(extension(r"C:\Sounds.\airhorn.mp3"), ".mp3");
         assert_eq!(extension(r"C:\Sounds.\airhorn"), "");
         assert_eq!(extension("noextension"), "");
-        assert!(!has_extension("Airhorn.MP3", &["mp3"]));
-        assert!(has_extension("D:\\a\\b.ogg", &["mp3", "wav", "ogg"]));
+        // The extension is taken however it is spelled.
+        assert!(has_extension("Airhorn.MP3", &["mp3"]));
+        assert!(has_extension("D:\\a\\b.Wav", &["mp3", "wav", "ogg"]));
+        assert!(has_extension("D:/a/b.ogg", &["mp3", "wav", "ogg"]));
+        assert!(!has_extension("a.FLAC", &["mp3", "wav", "ogg"]));
     }
 
     #[test]

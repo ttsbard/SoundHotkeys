@@ -3,6 +3,7 @@
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::{DialogExt, FilePath};
 
+use crate::commands::on_blocking;
 use crate::ipc::CommandError;
 use crate::paths;
 use crate::state::AppState;
@@ -88,25 +89,38 @@ pub fn parse_path(path: String) -> Option<String> {
 
 /// A sound file in the file manager of the platform, with the file itself selected. The file
 /// has to be there: a path to nothing, as an empty one, is a failure.
+///
+/// The opener asks the system, which takes as long as the system pleases — a sleeping network
+/// drive included — which is why the command is `async`: the work runs on the thread pool of
+/// the runtime and not on the thread of the event loop.
 #[tauri::command]
-pub fn reveal_in_explorer(path: String) -> Result<(), CommandError> {
+pub async fn reveal_in_explorer(path: String) -> Result<(), CommandError> {
+    on_blocking(move || reveal_item(&path)).await?
+}
+
+/// What the command reveals, without the runtime of Tauri around it: what
+/// [`reveal_in_explorer`] runs off the thread of the event loop, and what a test calls
+/// directly.
+fn reveal_item(path: &str) -> Result<(), CommandError> {
     if path.is_empty() {
         return Err(CommandError::unknown("No file path"));
     }
-    tauri_plugin_opener::reveal_item_in_dir(std::path::Path::new(&path))
+    tauri_plugin_opener::reveal_item_in_dir(std::path::Path::new(path))
         .map_err(CommandError::unknown)
 }
 
-/// The repository of the application, in the browser.
+/// The repository of the application, in the browser. Opened off the thread of the event
+/// loop, as the opener asks the system for it.
 #[tauri::command]
-pub fn open_repo() -> Result<(), CommandError> {
-    open(REPO_URL)
+pub async fn open_repo() -> Result<(), CommandError> {
+    on_blocking(|| open(REPO_URL)).await?
 }
 
-/// Where a problem is reported, in the browser.
+/// Where a problem is reported, in the browser. Opened off the thread of the event loop, as
+/// the opener asks the system for it.
 #[tauri::command]
-pub fn open_feedback() -> Result<(), CommandError> {
-    open(FEEDBACK_URL)
+pub async fn open_feedback() -> Result<(), CommandError> {
+    on_blocking(|| open(FEEDBACK_URL)).await?
 }
 
 /// The page of a release the update checks found, in the browser. Only the
@@ -114,15 +128,16 @@ pub fn open_feedback() -> Result<(), CommandError> {
 /// nothing but what GitHub announces of them, and the URL it carries is not
 /// taken on trust further than that.
 #[tauri::command]
-pub fn open_release(url: &str) -> Result<(), CommandError> {
+pub async fn open_release(url: String) -> Result<(), CommandError> {
     if !url.starts_with(RELEASE_URL_PREFIX) {
         return Err(CommandError::unknown(format!(
             "not a release page of this repository: {url}"
         )));
     }
-    open(url)
+    on_blocking(move || open(&url)).await?
 }
 
+/// A URL in the browser of the platform, as the system opens it.
 fn open(url: &str) -> Result<(), CommandError> {
     tauri_plugin_opener::open_url(url, None::<&str>).map_err(CommandError::unknown)
 }

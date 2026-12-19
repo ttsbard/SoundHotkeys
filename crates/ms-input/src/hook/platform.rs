@@ -2,9 +2,8 @@
 //! (`src-tauri/src/soundpanel/hook.rs`) with the Intercept mode taken out.
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicPtr, AtomicU64, Ordering};
 use std::sync::mpsc::{self, SyncSender, TrySendError};
-use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread::JoinHandle;
 
 use windows::{
@@ -24,14 +23,13 @@ use super::{KeyListener, RawKey};
 /// `app-tts-v2`: the procedure only snapshots the key and does a non-blocking `try_send`, and
 /// the keys are dealt with on the dispatcher thread.
 ///
-/// Held as a `Mutex<Option<..>>` and not set once with a `OnceLock`: [`KeyboardHook::stop`]
-/// takes the sender out when it tears the channel down, and the next start has to install a
-/// fresh one.
-static KEY_DISPATCHER: OnceLock<Mutex<Option<SyncSender<RawKey>>>> = OnceLock::new();
-
-fn key_dispatcher() -> &'static Mutex<Option<SyncSender<RawKey>>> {
-    KEY_DISPATCHER.get_or_init(|| Mutex::new(None))
-}
+/// A lock-free pointer to a boxed sender, and not a `Mutex`: the procedure runs at every key of
+/// the system, and a lock contended by [`KeyboardHook::stop`] could hold it up past
+/// `LowLevelHooksTimeout`, after which Windows silently takes the hook away. [`KeyboardHook::stop`]
+/// takes the sender out so the next start installs a fresh one, and frees the box only after the
+/// hook thread is joined — the procedure runs on that thread alone, so the pointer is never read
+/// once it is freed.
+static KEY_DISPATCHER: AtomicPtr<SyncSender<RawKey>> = AtomicPtr::new(std::ptr::null_mut());
 
 /// How many keys can wait for the dispatcher thread.
 const KEY_QUEUE_CAPACITY: usize = 256;
@@ -73,25 +71,22 @@ pub(crate) fn ignored_injected() -> u64 {
     IGNORED_INJECTED.load(Ordering::Relaxed)
 }
 
-fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
-    value.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
 /// Hands a key to the dispatcher thread. The procedure must not wait for it: a queue that is
 /// full costs the key, and a keyup that is lost leaves its key in the combination until it is
 /// pressed and released again.
 fn enqueue_key(key: RawKey) {
-    let dispatcher = lock(key_dispatcher());
-    let Some(sender) = dispatcher.as_ref() else {
+    let pointer = KEY_DISPATCHER.load(Ordering::Acquire);
+    if pointer.is_null() {
         return;
-    };
+    }
+    // SAFETY: the pointer is not null, and it stays valid for as long as it is published:
+    // `stop` frees the box only after the hook thread, the only thread this procedure runs on,
+    // has been joined.
+    let sender = unsafe { &*pointer };
     if let Err(TrySendError::Full(_)) = sender.try_send(key) {
-        let dropped = DROPPED_KEYS.fetch_add(1, Ordering::Relaxed) + 1;
-        // Throttled: the procedure runs at every key of the system, so the warning goes out
-        // at the first drop and then once per power of two, and never says what the key was.
-        if dropped.is_power_of_two() {
-            log::warn!("The key queue is full: {dropped} key events dropped so far");
-        }
+        // No logging here — the procedure runs at every key of the system. The dispatcher
+        // thread reports the drops, and `stop` the final tally.
+        DROPPED_KEYS.fetch_add(1, Ordering::Relaxed);
     }
 }
 
@@ -207,8 +202,13 @@ fn shut_down(
         log::error!("The keyboard hook thread panicked: {payload:?}");
     }
 
-    // Take the sender out of the shared state so that a later start can install a fresh channel.
-    lock(key_dispatcher()).take();
+    // Take the sender out of the shared state so that a later start can install a fresh
+    // channel. Only now, with the hook thread joined: its procedure is the only reader of the
+    // pointer, and a box freed under a callback that may still run would be a use after free.
+    let sender = KEY_DISPATCHER.swap(std::ptr::null_mut(), Ordering::AcqRel);
+    if !sender.is_null() {
+        drop(unsafe { Box::from_raw(sender) });
+    }
 
     // The dispatcher thread may be the one stopping the hook (a hotkey that quits the app): it
     // cannot wait for itself.
@@ -257,12 +257,26 @@ impl KeyboardHook {
     /// not take it.
     pub(crate) fn start(mut listener: KeyListener) -> Result<Self, CoreError> {
         let (key_tx, key_rx) = mpsc::sync_channel(KEY_QUEUE_CAPACITY);
-        *lock(key_dispatcher()) = Some(key_tx);
+        // The app runs one hook at a time (`one_hook_at_a_time`), so the slot is free here.
+        // Should a start ever race a live hook, the sender it published is left to that hook
+        // rather than freed under its procedure: a leak, not a use after free.
+        let _previous = KEY_DISPATCHER.swap(Box::into_raw(Box::new(key_tx)), Ordering::AcqRel);
 
         let dispatcher_join_handle = std::thread::spawn(move || {
             // The loop ends when stop() takes the sender out of the channel, after the keys
-            // queued before that are dealt with.
-            while let Ok(key) = key_rx.recv() {
+            // queued before that are dealt with. The drops are counted by the hook procedure
+            // and reported here, on the dispatcher's own time: the warning goes out at the
+            // first drop and then once per power of two, and never says what the key was.
+            let mut reported_drops = 0;
+            loop {
+                let dropped = DROPPED_KEYS.load(Ordering::Relaxed);
+                if dropped != reported_drops && dropped.is_power_of_two() {
+                    log::warn!("The key queue is full: {dropped} key events dropped so far");
+                    reported_drops = dropped;
+                }
+                let Ok(key) = key_rx.recv() else {
+                    break;
+                };
                 DISPATCHED_KEYS.fetch_add(1, Ordering::Relaxed);
                 dispatch(&mut listener, key);
             }
@@ -312,11 +326,16 @@ impl KeyboardHook {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{Arc, Mutex};
+    use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
     use std::time::Duration;
 
     use super::*;
     use crate::ptt::VirtualPtt;
+    use ms_core::keys::vk;
+
+    fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
+        value.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 
     /// What the listener of a test receives.
     type Keys = Arc<Mutex<Vec<RawKey>>>;
@@ -326,22 +345,97 @@ mod tests {
         Box::new(move |key| lock(&keys).push(key))
     }
 
+    /// A key as the hook procedure would report it.
+    fn raw_key(vk_code: u32) -> RawKey {
+        RawKey {
+            vk: vk_code,
+            extended: false,
+            down: true,
+        }
+    }
+
     #[test]
     fn the_hook_installs_stops_and_installs_again() {
         let _one_at_a_time = crate::hook::one_hook_at_a_time();
         let keys: Keys = Arc::default();
 
         let mut hook = KeyboardHook::start(listener(&keys)).expect("Windows takes the hook");
+        // The channel is published for the procedure through the lock-free slot.
+        assert!(!KEY_DISPATCHER.load(Ordering::Acquire).is_null());
         // Posts WM_QUIT, joins the hook thread, and ends the dispatcher: getting past this is
-        // the test.
+        // the test, and the channel is taken back out with the hook gone.
         hook.stop();
+        assert!(
+            KEY_DISPATCHER.load(Ordering::Acquire).is_null(),
+            "stop() takes the channel out"
+        );
         hook.stop();
         drop(hook);
 
         // The channel is shared through a static, and stop() takes it out: the next hook
         // installs one of its own.
         let mut hook = KeyboardHook::start(listener(&keys)).expect("the hook installs again");
+        assert!(!KEY_DISPATCHER.load(Ordering::Acquire).is_null());
         hook.stop();
+        assert!(KEY_DISPATCHER.load(Ordering::Acquire).is_null());
+    }
+
+    /// A full queue costs the key and nothing else: the procedure has no lock to wait on and
+    /// no logging to do, and the counter of dropped keys says by how much the queue fell
+    /// behind. This is the hot path `LowLevelHooksTimeout` is about.
+    #[test]
+    fn keys_over_the_capacity_are_counted_as_dropped() {
+        let _one_at_a_time = crate::hook::one_hook_at_a_time();
+
+        let (key_tx, key_rx) = mpsc::sync_channel(KEY_QUEUE_CAPACITY);
+        // Fill the queue to the last slot, without reading from it.
+        for _ in 0..KEY_QUEUE_CAPACITY {
+            key_tx
+                .send(raw_key(vk::VK_SPACE))
+                .expect("the queue takes its own capacity");
+        }
+        KEY_DISPATCHER.store(Box::into_raw(Box::new(key_tx)), Ordering::Release);
+        let dropped_before = DROPPED_KEYS.load(Ordering::Relaxed);
+
+        for _ in 0..3 {
+            enqueue_key(raw_key(vk::VK_SPACE));
+        }
+        assert_eq!(
+            DROPPED_KEYS.load(Ordering::Relaxed) - dropped_before,
+            3,
+            "the keys the queue cannot take are counted as dropped"
+        );
+
+        // The pointer comes out again, as stop() would take it, and the box goes back.
+        let pointer = KEY_DISPATCHER.swap(std::ptr::null_mut(), Ordering::AcqRel);
+        drop(unsafe { Box::from_raw(pointer) });
+        drop(key_rx);
+    }
+
+    /// The lock-free handover: while the channel is in the slot the key goes through it, and
+    /// with the slot empty — as it is between stop() and the next start — the key is left
+    /// alone, and nothing is hung on the null pointer.
+    #[test]
+    fn enqueue_hands_keys_over_until_the_slot_is_taken_out() {
+        let _one_at_a_time = crate::hook::one_hook_at_a_time();
+
+        let (key_tx, key_rx) = mpsc::sync_channel(KEY_QUEUE_CAPACITY);
+        KEY_DISPATCHER.store(Box::into_raw(Box::new(key_tx)), Ordering::Release);
+
+        enqueue_key(raw_key(vk::VK_SPACE));
+        let key = key_rx
+            .recv_timeout(Duration::from_secs(1))
+            .expect("the key arrives on the dispatcher channel");
+        assert_eq!(key, raw_key(vk::VK_SPACE));
+
+        // The channel taken out, as stop() takes it out, the key costs nothing and nothing is
+        // counted.
+        let pointer = KEY_DISPATCHER.swap(std::ptr::null_mut(), Ordering::AcqRel);
+        drop(unsafe { Box::from_raw(pointer) });
+        let dropped_before = DROPPED_KEYS.load(Ordering::Relaxed);
+        enqueue_key(raw_key(vk::VK_SPACE));
+        assert_eq!(DROPPED_KEYS.load(Ordering::Relaxed), dropped_before);
+        drop(key_rx);
     }
 
     /// The smoke test of `.work/migrate-rust/04-win32-input-ptt.md`: `SendInput` against the

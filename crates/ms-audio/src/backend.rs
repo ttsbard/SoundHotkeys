@@ -238,12 +238,13 @@ impl AudioEngine {
             }
     }
 
-    /// A copy that never played leaves its decoder nothing to do when nothing else waits for
-    /// the file.
+    /// A stopped copy leaves its decoder nothing to do when nothing else waits for the file,
+    /// whether the copy played or not: the frames it played are no reason to decode the rest
+    /// of a file that nothing will hear.
     fn stop_decoder(&self, stopped: StoppedTrack) {
-        let StoppedTrack { started, pcm } = stopped;
+        let StoppedTrack { pcm, .. } = stopped;
         // This is one reference, and the decoder thread is the other.
-        if !started && !pcm.is_complete() && Arc::strong_count(&pcm) <= 2 {
+        if !pcm.is_complete() && Arc::strong_count(&pcm) <= 2 {
             pcm.cancel();
         }
     }
@@ -359,11 +360,10 @@ fn decode_to_end(
         match decoder.decode_packet(&mut packet) {
             Ok(true) => {
                 let mut state = shared.lock();
-                if pcm.is_cancelled() {
+                if !pcm.push_if_active(&packet) {
                     forget(&mut state, &path, &pcm);
                     return;
                 }
-                pcm.push(&packet);
                 drop(state);
             }
             Ok(false) => break Ok(()),
@@ -1401,6 +1401,48 @@ mod tests {
             .unwrap();
         waited_for(|| (engine.cache.len() == 1).then_some(()));
         play_out(&engine, MAIN);
+    }
+
+    #[test]
+    fn stopping_a_copy_that_played_stops_its_decoder() {
+        let (engine, sink, _) = engine();
+        // Fifteen seconds: a decoder is at the file for a while, and it is short enough to
+        // be kept if it is decoded to the end.
+        let sound = sound(15_000, 4096);
+        engine
+            .play_batch(vec![item("copy", sound.path())], on_main("default"), false)
+            .unwrap();
+
+        // The copy begins as soon as the decoder has decoded enough for a device to play.
+        // The stop has to land while the decoder is still in the middle of the file, and the
+        // decoder races to the end of it, so this does not wait between its looks.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            callback(&engine, MAIN);
+            assert!(Instant::now() < deadline, "the copy never began");
+            if engine
+                .shared
+                .lock()
+                .mixer
+                .progress()
+                .any(|track| track.instance_id.as_str() == "copy")
+            {
+                break;
+            }
+        }
+        engine.stop_instance("copy");
+
+        waited_for(|| engine.shared.lock().loading.is_empty().then_some(()));
+        thread::sleep(Duration::from_millis(50));
+        assert_eq!(
+            engine.cache.len(),
+            0,
+            "the decoder of a copy stopped after it began keeps nothing"
+        );
+
+        // What played is reported as any stopped copy is: it began, and stopping it ended it.
+        let described = describe(&reports_ending(&sink, "copy"));
+        assert!(described.contains(&"started copy".to_owned()));
     }
 
     #[test]

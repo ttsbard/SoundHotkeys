@@ -15,12 +15,13 @@ use ms_core::models::{
 use ms_core::ports::{AppEvent, CoreError};
 use ms_library::importer;
 use ms_library::package;
+use ms_library::paths::SOUND_EXTENSIONS;
 use ms_library::storage::new_soundboard;
 use ms_library::watcher::sync_linked_folder;
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
-use crate::commands::{on_core, on_core_result};
+use crate::commands::{on_blocking, on_core, on_core_result};
 use crate::ipc::CommandError;
 use crate::native::name_is_before;
 use crate::paths;
@@ -36,9 +37,6 @@ const QUICK_SOUNDBOARD_NAME: &str = "New Soundboard";
 
 /// The extension of a soundboard package.
 const PACKAGE_EXTENSION: &str = "mspkg";
-
-/// The audio files a path is taken for (`validSoundExts`).
-const SOUND_EXTENSIONS: [&str; 3] = ["mp3", "wav", "ogg"];
 
 /// What came of adding sounds (`IAddSoundsResult`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1386,8 +1384,20 @@ pub async fn delete_playable(state: State<'_, AppState>, uuid: String) -> Result
     .await
 }
 
+/// A new sound for each of the paths (`Sound.getNewSoundsFromPaths`), the empty ones left
+/// out. Run off the thread of the event loop, as the commands of the window that carry the
+/// paths of the user are.
 #[tauri::command]
-pub fn get_sound_data_from_paths(paths: Vec<String>) -> Vec<SoundData> {
+pub async fn get_sound_data_from_paths(paths: Vec<String>) -> Vec<SoundData> {
+    on_blocking(move || sound_data_from_paths(&paths))
+        .await
+        .unwrap_or_default()
+}
+
+/// What the command makes of the paths, without the runtime of Tauri around it: what
+/// [`get_sound_data_from_paths`] runs off the thread of the event loop, and what a test calls
+/// directly.
+pub(crate) fn sound_data_from_paths(paths: &[String]) -> Vec<SoundData> {
     paths
         .iter()
         .filter(|path| !path.is_empty())
@@ -1396,9 +1406,19 @@ pub fn get_sound_data_from_paths(paths: Vec<String>) -> Vec<SoundData> {
 }
 
 /// The paths that are audio files, and the packages among them: a package is imported as a
-/// soundboard when it is added.
+/// soundboard when it is added. Run off the thread of the event loop, as the commands of the
+/// window that carry the paths of the user are.
 #[tauri::command]
-pub fn get_valid_sound_paths(paths: Vec<String>) -> Vec<String> {
+pub async fn get_valid_sound_paths(paths: Vec<String>) -> Vec<String> {
+    on_blocking(move || valid_sound_paths(paths))
+        .await
+        .unwrap_or_default()
+}
+
+/// What the command keeps, without the runtime of Tauri around it: what
+/// [`get_valid_sound_paths`] runs off the thread of the event loop, and what a test calls
+/// directly.
+pub(crate) fn valid_sound_paths(paths: Vec<String>) -> Vec<String> {
     paths
         .into_iter()
         .filter(|path| paths::has_extension(path, &SOUND_EXTENSIONS) || is_package(Path::new(path)))

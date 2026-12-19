@@ -11,7 +11,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use ms_core::ports::CoreError;
 
@@ -36,13 +36,18 @@ fn make_temp_path(parent: &Path, path: &Path) -> Result<PathBuf, CoreError> {
     Ok(parent.join(format!(".{}.{}.{}.tmp", base, stamp, seq)))
 }
 
-/// Atomically replace the file at `path` with `bytes`.
+/// Atomically replace the file at `path` with whatever `write` puts into a
+/// same-directory temporary file.
 ///
-/// Writes the bytes to a same-directory temporary file, flushes it, then renames
-/// the temporary file over the destination in a single step. The existing
-/// destination is never deleted before replacement; if the rename fails, the
-/// temporary file is removed and the destination is left untouched.
-pub fn replace_file_atomically(path: &Path, bytes: &[u8]) -> Result<(), CoreError> {
+/// Creates the temporary file, hands it to `write` to fill, flushes it, then
+/// renames the temporary file over the destination in a single step. The
+/// existing destination is never deleted before replacement; if any step
+/// fails, the temporary file is removed and the destination is left untouched.
+/// A transient lock on the destination (antivirus, indexer) is retried briefly.
+pub(crate) fn replace_file_atomically_with(
+    path: &Path,
+    write: impl FnOnce(&mut fs::File) -> Result<(), CoreError>,
+) -> Result<(), CoreError> {
     let parent = path
         .parent()
         .ok_or_else(|| CoreError::from("Path must have a parent directory"))?;
@@ -53,15 +58,18 @@ pub fn replace_file_atomically(path: &Path, bytes: &[u8]) -> Result<(), CoreErro
             let mut file = fs::File::create(&tmp_path).map_err(|error| {
                 with_context(error, format!("Failed to create temp file at {tmp_path:?}"))
             })?;
-            file.write_all(bytes).map_err(|error| {
-                with_context(error, format!("Failed to write temp file at {tmp_path:?}"))
+            write(&mut file).map_err(|error| match error {
+                CoreError::Io(inner) => {
+                    with_context(inner, format!("Failed to write temp file at {tmp_path:?}"))
+                }
+                error => error,
             })?;
             file.sync_all().map_err(|error| {
                 with_context(error, format!("Failed to flush temp file at {tmp_path:?}"))
             })?;
         }
 
-        replace_temp_file(&tmp_path, path).map_err(|error| {
+        replace_temp_file_with_retry(&tmp_path, path).map_err(|error| {
             with_context(
                 error,
                 format!("Failed to replace file {path:?} with temp file {tmp_path:?}"),
@@ -75,6 +83,59 @@ pub fn replace_file_atomically(path: &Path, bytes: &[u8]) -> Result<(), CoreErro
     }
 
     write_result
+}
+
+/// Atomically replace the file at `path` with `bytes`.
+///
+/// Writes the bytes to a same-directory temporary file, flushes it, then renames
+/// the temporary file over the destination in a single step. The existing
+/// destination is never deleted before replacement; if the rename fails, the
+/// temporary file is removed and the destination is left untouched.
+pub fn replace_file_atomically(path: &Path, bytes: &[u8]) -> Result<(), CoreError> {
+    replace_file_atomically_with(path, |file| Ok(file.write_all(bytes)?))
+}
+
+/// How many tries the replace step gets and how long each retry pause is when
+/// a transient lock holds the destination; the pauses add up to ~200 ms, enough
+/// for an antivirus scan or an indexer pass to finish without a user noticing.
+const REPLACE_ATTEMPTS: u32 = 5;
+const REPLACE_RETRY_PAUSE: Duration = Duration::from_millis(50);
+
+/// Whether the error is a transient denial from antivirus, indexing or backup
+/// software briefly holding the file without `FILE_SHARE_DELETE`:
+/// `ERROR_ACCESS_DENIED` (5) or `ERROR_SHARING_VIOLATION` (32). Everything else —
+/// a missing parent, a directory in the way, a truly forbidding ACL — is fatal
+/// and is reported without any retries.
+fn is_transient_lock_error(error: &std::io::Error) -> bool {
+    error.kind() == std::io::ErrorKind::PermissionDenied
+        || matches!(error.raw_os_error(), Some(5 | 32))
+}
+
+/// Try the replace, pause and try again while the failure is a transient lock;
+/// the first fatal error — or the last attempt's error — comes back as it is.
+fn retry_while_transient_locked(
+    mut replace: impl FnMut() -> std::io::Result<()>,
+    mut pause: impl FnMut(),
+) -> std::io::Result<()> {
+    let mut attempt = 1;
+    loop {
+        match replace() {
+            Ok(()) => return Ok(()),
+            Err(error) if attempt < REPLACE_ATTEMPTS && is_transient_lock_error(&error) => {
+                pause();
+                attempt += 1;
+            }
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+/// [`replace_temp_file`] with the transient-lock retries; see [`REPLACE_ATTEMPTS`].
+fn replace_temp_file_with_retry(tmp_path: &Path, path: &Path) -> std::io::Result<()> {
+    retry_while_transient_locked(
+        || replace_temp_file(tmp_path, path),
+        || std::thread::sleep(REPLACE_RETRY_PAUSE),
+    )
 }
 
 #[cfg(windows)]
@@ -99,7 +160,20 @@ fn replace_temp_file(tmp_path: &Path, path: &Path) -> std::io::Result<()> {
             None,
         )
     }
-    .map_err(|error| std::io::Error::other(error.to_string()))
+    .map_err(|error| io_error_preserving_win32_code(error.code(), error.to_string()))
+}
+
+/// An I/O error keeping the Win32 error code of an `HRESULT`, so transient lock
+/// errors (`ERROR_SHARING_VIOLATION` and friends) stay recognizable by their raw
+/// code; HRESULTs that are not Win32 errors keep just the message.
+#[cfg(windows)]
+fn io_error_preserving_win32_code(code: windows::core::HRESULT, message: String) -> std::io::Error {
+    // `HRESULT_FROM_WIN32` packs the Win32 code into the low bits, facility 7.
+    if (code.0 >> 16) & 0x1FFF == 7 {
+        std::io::Error::from_raw_os_error(code.0 & 0xFFFF)
+    } else {
+        std::io::Error::other(message)
+    }
 }
 
 /// The path as a null-terminated UTF-16 string, the form the Win32 API takes.
@@ -274,6 +348,116 @@ mod tests {
             fs::read_to_string(&path).unwrap(),
             "{ \"minToTray\": false }"
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_target_lock_that_lifts_during_the_retries_is_ridden_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        fs::write(&path, "old").unwrap();
+
+        // Another program lets go of the file halfway through the retry pauses.
+        let lock = crate::test_support::hold_without_delete(&path);
+        let releaser = std::thread::spawn(move || {
+            std::thread::sleep(REPLACE_RETRY_PAUSE * 2);
+            drop(lock);
+        });
+
+        let result = replace_file_atomically(&path, b"new");
+        releaser.join().unwrap();
+
+        assert!(result.is_ok(), "the replace must survive a lifting lock");
+        assert_eq!(fs::read(&path).unwrap(), b"new");
+        assert!(tmp_files(dir.path()).is_empty());
+    }
+
+    // ---- transient lock retries ----
+
+    #[test]
+    fn lock_errors_are_transient_but_the_rest_is_fatal() {
+        let lock_error = |code: i32| std::io::Error::from_raw_os_error(code);
+        // 5 = ERROR_ACCESS_DENIED, 32 = ERROR_SHARING_VIOLATION.
+        assert!(is_transient_lock_error(&lock_error(5)));
+        assert!(is_transient_lock_error(&lock_error(32)));
+        // 2 = ERROR_FILE_NOT_FOUND; an error with no OS code has no lock behind it.
+        assert!(!is_transient_lock_error(&lock_error(2)));
+        assert!(!is_transient_lock_error(&std::io::Error::other(
+            "no OS code"
+        )));
+    }
+
+    #[test]
+    fn a_sharing_violation_is_ridden_out_on_a_later_try() {
+        let mut failures_left = 2;
+        let mut pauses = 0;
+
+        let result = retry_while_transient_locked(
+            || {
+                if failures_left == 0 {
+                    return Ok(());
+                }
+                failures_left -= 1;
+                Err(std::io::Error::from_raw_os_error(32))
+            },
+            || pauses += 1,
+        );
+
+        assert!(result.is_ok());
+        assert_eq!(failures_left, 0, "success expected on the third try");
+        assert_eq!(pauses, 2, "one pause per retried attempt");
+    }
+
+    #[test]
+    fn access_denied_is_retried_until_the_last_try_succeeds() {
+        let mut failures_left = REPLACE_ATTEMPTS - 1;
+
+        let result = retry_while_transient_locked(
+            || {
+                if failures_left == 0 {
+                    return Ok(());
+                }
+                failures_left -= 1;
+                Err(std::io::Error::from_raw_os_error(5))
+            },
+            || {},
+        );
+
+        assert!(result.is_ok());
+        assert_eq!(failures_left, 0, "success expected on the last try");
+    }
+
+    #[test]
+    fn a_fatal_error_is_reported_without_retries() {
+        let mut attempts = 0;
+
+        let result = retry_while_transient_locked(
+            || {
+                attempts += 1;
+                Err(std::io::Error::from_raw_os_error(2))
+            },
+            || panic!("a fatal error must not pause"),
+        );
+
+        assert!(result.is_err());
+        assert_eq!(attempts, 1, "a fatal error must not be retried");
+    }
+
+    #[test]
+    fn running_out_of_attempts_reports_the_lock_error() {
+        let mut attempts = 0;
+
+        let result = retry_while_transient_locked(
+            || {
+                attempts += 1;
+                Err(std::io::Error::from_raw_os_error(32))
+            },
+            || {},
+        );
+
+        let error = result.unwrap_err();
+        assert_eq!(error.raw_os_error(), Some(32), "the lock error comes back");
+        assert_eq!(attempts, REPLACE_ATTEMPTS, "every try must be spent");
     }
 
     // ---- concurrency ----

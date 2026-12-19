@@ -12,7 +12,9 @@ export class DropdownItem extends HTMLElement {
         // Said once: taken out of the document and put back, the item still holds its text.
         if (this.didConnect) return;
         const node = document.createElement("span");
-        node.innerHTML = this.text;
+        // Device names, language packs and translated labels are data, not markup: read as
+        // text, HTML in them stays literal instead of becoming elements.
+        node.textContent = this.text;
         this.append(node);
         this.didConnect = true;
     }

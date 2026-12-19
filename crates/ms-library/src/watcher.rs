@@ -42,22 +42,10 @@ use ms_core::{
 };
 use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher};
 
-use crate::paths::path_key;
+use crate::paths::{is_valid_sound_file, path_key};
 
 /// How long the watcher waits for the file system to go quiet before it reports a change.
 pub const DEBOUNCE: Duration = Duration::from_millis(100);
-
-/// The audio files a linked folder mirrors (`validSoundExts`).
-const SOUND_EXTENSIONS: [&str; 3] = ["mp3", "wav", "ogg"];
-
-/// Whether a file is a sound the linked folder mirrors: `mp3`, `wav` or `ogg`
-/// (`Sound.isValidSoundFile`). The extension is compared as it is spelled, like in the fork:
-/// `Airhorn.MP3` is not mirrored.
-pub fn is_valid_sound_file(path: &Path) -> bool {
-    path.extension()
-        .and_then(|extension| extension.to_str())
-        .is_some_and(|extension| SOUND_EXTENSIONS.contains(&extension))
-}
 
 // =====================================================================================
 // Keeping a soundboard in line with its folder
@@ -68,34 +56,105 @@ pub fn is_valid_sound_file(path: &Path) -> bool {
 /// a direct sound whose file is gone is removed. Groups, and the sounds inside them, are left
 /// alone. Returns whether anything changed.
 ///
-/// Without a linked folder nothing changes. When the folder cannot be read (it was removed, or
-/// its drive is not there) every direct sound goes, as it does in the fork.
+/// Without a linked folder nothing changes. Neither does a soundboard whose folder cannot be
+/// read in full (it was removed, its drive is not there, or the reading breaks off part-way):
+/// a partial reading is no proof that its sounds are gone, so they are left as they are, and a
+/// warning is logged.
 pub fn sync_linked_folder(soundboard: &mut SoundboardData) -> bool {
     let Some(folder) = soundboard.linked_folder.as_deref() else {
         return false;
     };
     // The folder with the separators of the platform, as `path.join` leaves every path it makes.
     let folder: PathBuf = folder.components().collect();
-    let files = audio_files(&folder);
+    sync_with_reading(soundboard, &folder, audio_files(&folder))
+}
 
+/// Brings the soundboard in line with a reading of its folder; `Err` stands for a folder that
+/// cannot be read in full, and leaves the soundboard as it is, for what a reading that broke
+/// off got to is no proof that the files after the break are gone.
+fn sync_with_reading(
+    soundboard: &mut SoundboardData,
+    folder: &Path,
+    reading: Result<Vec<PathBuf>, String>,
+) -> bool {
+    let files = match reading {
+        Ok(files) => files,
+        Err(reason) => {
+            log::warn!(
+                "The linked folder {} cannot be read in full ({reason}); its soundboard keeps its sounds",
+                folder.display()
+            );
+            return false;
+        }
+    };
     let mut changed = add_synced_sounds(soundboard, &files);
     changed |= remove_synced_sounds(soundboard, &files);
     changed
 }
 
-/// The audio files directly inside the folder, by path; none when it cannot be read.
-fn audio_files(folder: &Path) -> Vec<PathBuf> {
-    let Ok(entries) = std::fs::read_dir(folder) else {
-        return Vec::new();
+/// The audio files directly inside the folder, by path, or the reason the reading cannot stand
+/// for the whole folder: one that cannot be opened, an entry that cannot be read, or an entry
+/// whose file type cannot be told. The files after such a break would be taken for gone.
+fn audio_files(folder: &Path) -> Result<Vec<PathBuf>, String> {
+    let entries = match std::fs::read_dir(folder) {
+        Ok(entries) => entries,
+        Err(error) => return Err(format!("the folder cannot be opened: {error}")),
     };
-    let mut files: Vec<PathBuf> = entries
-        .filter_map(|entry| entry.ok())
-        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
-        .map(|entry| entry.path())
-        .filter(|path| is_valid_sound_file(path))
-        .collect();
+    audio_files_of(entries)
+}
+
+/// The audio files of one reading, on the same terms as [`audio_files`]. The entries come from
+/// outside, so that a test can break the reading off where it pleases.
+fn audio_files_of<E, I>(entries: I) -> Result<Vec<PathBuf>, String>
+where
+    E: EntryInfo,
+    I: IntoIterator<Item = std::io::Result<E>>,
+{
+    let mut files = Vec::new();
+    for entry in entries {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(error) => return Err(format!("an entry cannot be read: {error}")),
+        };
+        let is_file = match entry.is_file() {
+            Ok(is_file) => is_file,
+            Err(error) => {
+                return Err(format!(
+                    "the file type of {} cannot be told: {error}",
+                    entry.path().display()
+                ));
+            }
+        };
+        if is_file {
+            let path = entry.path();
+            if is_valid_sound_file(&path) {
+                files.push(path);
+            }
+        }
+    }
     files.sort();
-    files
+    Ok(files)
+}
+
+/// What one entry of a directory reading tells, so that a test can stand in for
+/// [`std::fs::DirEntry`], which cannot be had by hand.
+trait EntryInfo {
+    /// The path of the entry, as [`std::fs::DirEntry::path`] gives it.
+    fn path(&self) -> PathBuf;
+
+    /// Whether the entry is a file, as [`std::fs::DirEntry::file_type`] tells it; `Err` when
+    /// the type cannot be told, as on a drive that goes away mid-reading.
+    fn is_file(&self) -> std::io::Result<bool>;
+}
+
+impl EntryInfo for std::fs::DirEntry {
+    fn path(&self) -> PathBuf {
+        self.path()
+    }
+
+    fn is_file(&self) -> std::io::Result<bool> {
+        self.file_type().map(|kind| kind.is_file())
+    }
 }
 
 fn add_synced_sounds(soundboard: &mut SoundboardData, files: &[PathBuf]) -> bool {
@@ -289,7 +348,7 @@ fn collect(seen: Seen, mentioned: &mut BTreeSet<PathBuf>, failures: &mut Vec<Str
 
 #[cfg(test)]
 mod tests {
-    use std::{fs, sync::Arc, time::Instant};
+    use std::{fs, io, sync::Arc, time::Instant};
 
     use ms_core::models::{GroupBusyPolicy, GroupData, GroupMode};
 
@@ -382,16 +441,20 @@ mod tests {
             "a.mp3",
             "a.wav",
             "a.ogg",
+            "a.MP3",
+            "b.Wav",
+            "c.OGG",
+            "Airhorn.Mp3",
             "dir.with.dots/a.mp3",
             "archive.tar.wav",
         ] {
             assert!(is_valid_sound_file(Path::new(file)), "{file}");
         }
-        for file in ["a.txt", "a.mp4", "a.flac", "a", "a.", ".mp3", "mp3"] {
+        for file in [
+            "a.txt", "a.TXT", "a.mp4", "a.flac", "a.FLAC", "a", "a.", ".mp3", "mp3",
+        ] {
             assert!(!is_valid_sound_file(Path::new(file)), "{file}");
         }
-        // The fork compares the extension as it is spelled.
-        assert!(!is_valid_sound_file(Path::new("Airhorn.MP3")));
     }
 
     // --- sync_linked_folder ---
@@ -401,7 +464,7 @@ mod tests {
         let dir = tempdir();
         let folder = dir.path().join("sounds");
         fs::create_dir(&folder).unwrap();
-        for file in ["b.wav", "a.mp3", "c.ogg", "notes.txt", "d.MP3"] {
+        for file in ["b.wav", "a.mp3", "c.ogg", "notes.txt", "d.mp4"] {
             fs::write(folder.join(file), "x").unwrap();
         }
         fs::create_dir(folder.join("sub.mp3")).unwrap();
@@ -450,6 +513,35 @@ mod tests {
     }
 
     #[test]
+    fn files_spelled_in_any_case_are_mirrored() {
+        let dir = tempdir();
+        let folder = dir.path().join("sounds");
+        fs::create_dir(&folder).unwrap();
+        for file in [
+            "Airhorn.MP3",
+            "drum.Wav",
+            "crash.OGG",
+            "notes.TXT",
+            "solo.FLAC",
+        ] {
+            fs::write(folder.join(file), "x").unwrap();
+        }
+        let mut soundboard = linked_board(&folder);
+
+        assert!(sync_linked_folder(&mut soundboard));
+
+        // A sound comes for the supported extensions however they are spelled, named after
+        // the file and pointing at it; the others stay out.
+        assert_eq!(names(&soundboard), ["Airhorn", "crash", "drum"]);
+        let [airhorn, crash, drum] = soundboard.children.as_slice() else {
+            unreachable!("the soundboard has three children");
+        };
+        assert_eq!(sound_path(airhorn), folder.join("Airhorn.MP3"));
+        assert_eq!(sound_path(crash), folder.join("crash.OGG"));
+        assert_eq!(sound_path(drum), folder.join("drum.Wav"));
+    }
+
+    #[test]
     fn groups_and_the_sounds_inside_them_are_left_alone() {
         let dir = tempdir();
         let folder = dir.path().join("sounds");
@@ -482,7 +574,7 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_that_cannot_be_read_takes_its_direct_sounds_with_it() {
+    fn a_folder_that_cannot_be_read_leaves_its_sounds_alone() {
         let dir = tempdir();
         let folder = dir.path().join("sounds");
         fs::create_dir(&folder).unwrap();
@@ -494,22 +586,167 @@ mod tests {
         soundboard
             .children
             .push(group_with(sound_named("Inside", &folder.join("b.mp3"))));
+        let PlayableNode::Sound(direct) = &mut soundboard.children[0] else {
+            panic!("a sound");
+        };
+        direct.base.keys = vec![29, 57];
         assert!(
             !sync_linked_folder(&mut soundboard),
             "the folder and the soundboard agree"
         );
+        let before = soundboard.clone();
 
-        // The drive with the folder is unplugged: the direct sound goes, as in the fork.
+        // The drive with the folder is unplugged: nothing goes, and the sounds keep their
+        // names, their hotkeys and their places, for an empty reading is no proof they are gone.
         fs::remove_dir_all(&folder).unwrap();
 
-        assert!(sync_linked_folder(&mut soundboard));
-        assert_eq!(names(&soundboard), ["Group"]);
+        assert!(!sync_linked_folder(&mut soundboard));
+        assert_eq!(soundboard, before);
 
-        // Back again: the file returns as a sound of its own, at the end.
+        // Back again: the sound still is the sound it was, none made anew at the end.
         fs::create_dir(&folder).unwrap();
         fs::write(folder.join("a.mp3"), "x").unwrap();
+        assert!(!sync_linked_folder(&mut soundboard));
+        assert_eq!(soundboard, before);
+    }
+
+    /// A stand-in for a directory entry, which cannot be had by hand: a path, and a file type
+    /// the test chooses, even one that cannot be told.
+    struct FakeEntry {
+        path: PathBuf,
+        is_file: Result<bool, io::ErrorKind>,
+    }
+
+    impl EntryInfo for FakeEntry {
+        fn path(&self) -> PathBuf {
+            self.path.clone()
+        }
+
+        fn is_file(&self) -> io::Result<bool> {
+            self.is_file
+                .map_err(|kind| io::Error::new(kind, "the file type is beyond reach"))
+        }
+    }
+
+    /// Brings the soundboard in line with a reading of the folder made of the given entries,
+    /// the way `sync_linked_folder` reads the folder itself.
+    fn sync_entries(
+        soundboard: &mut SoundboardData,
+        folder: &Path,
+        entries: Vec<io::Result<FakeEntry>>,
+    ) -> bool {
+        sync_with_reading(soundboard, folder, audio_files_of(entries))
+    }
+
+    /// A soundboard whose two direct sounds carry a volume and hotkeys of their own, plus a
+    /// group, all as the folder with `a.mp3` and `b.mp3` would mirror it.
+    fn board_to_lose_sounds_from(folder: &Path) -> SoundboardData {
+        let mut soundboard = linked_board(folder);
+        soundboard
+            .children
+            .push(sound_named("Direct", &folder.join("a.mp3")));
+        soundboard
+            .children
+            .push(sound_named("Direct too", &folder.join("b.mp3")));
+        soundboard
+            .children
+            .push(group_with(sound_named("Inside", &folder.join("c.mp3"))));
+        let PlayableNode::Sound(direct) = &mut soundboard.children[0] else {
+            panic!("a sound");
+        };
+        direct.base.volume = 0.5;
+        direct.base.keys = vec![29, 57];
+        let PlayableNode::Sound(direct_too) = &mut soundboard.children[1] else {
+            panic!("a sound");
+        };
+        direct_too.base.volume = 0.25;
+        direct_too.base.keys = vec![58];
+        soundboard
+    }
+
+    #[test]
+    fn a_reading_that_breaks_off_part_way_leaves_the_soundboard_alone() {
+        let dir = tempdir();
+        let folder = dir.path().join("sounds");
+        fs::create_dir(&folder).unwrap();
+        // Both files are there, so a whole reading would keep both sounds as they are.
+        fs::write(folder.join("a.mp3"), "x").unwrap();
+        fs::write(folder.join("b.mp3"), "x").unwrap();
+        let mut soundboard = board_to_lose_sounds_from(&folder);
+        let before = soundboard.clone();
+
+        // The drive goes away after the first entry: the reading never reaches b.mp3, and what
+        // it got to must not stand for the folder, or b.mp3 would be taken for gone.
+        let entries = vec![
+            Ok(FakeEntry {
+                path: folder.join("a.mp3"),
+                is_file: Ok(true),
+            }),
+            Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "the network drive went away",
+            )),
+        ];
+
+        assert!(
+            !sync_entries(&mut soundboard, &folder, entries),
+            "a broken reading changes nothing"
+        );
+        // Composition, order, names, volumes, and hotkeys are all as they were.
+        assert_eq!(soundboard, before);
+        assert_eq!(names(&soundboard), ["Direct", "Direct too", "Group"]);
+    }
+
+    #[test]
+    fn a_reading_whose_file_type_cannot_be_told_leaves_the_soundboard_alone() {
+        let dir = tempdir();
+        let folder = dir.path().join("sounds");
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join("a.mp3"), "x").unwrap();
+        fs::write(folder.join("b.mp3"), "x").unwrap();
+        let mut soundboard = board_to_lose_sounds_from(&folder);
+        let before = soundboard.clone();
+
+        // The file type of b.mp3 cannot be told, as on a drive that goes away mid-reading: the
+        // reading breaks off, and b.mp3 must not be taken for gone for it.
+        let entries = || {
+            vec![
+                Ok(FakeEntry {
+                    path: folder.join("a.mp3"),
+                    is_file: Ok(true),
+                }),
+                Ok(FakeEntry {
+                    path: folder.join("b.mp3"),
+                    is_file: Err(io::ErrorKind::NotFound),
+                }),
+            ]
+        };
+        assert!(audio_files_of(entries()).is_err());
+
+        assert!(
+            !sync_entries(&mut soundboard, &folder, entries()),
+            "a broken reading changes nothing"
+        );
+        assert_eq!(soundboard, before);
+        assert_eq!(names(&soundboard), ["Direct", "Direct too", "Group"]);
+    }
+
+    #[test]
+    fn an_empty_folder_that_can_be_read_still_takes_its_direct_sounds_with_it() {
+        let dir = tempdir();
+        let folder = dir.path().join("sounds");
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join("a.mp3"), "x").unwrap();
+        let mut soundboard = linked_board(&folder);
+        sync_linked_folder(&mut soundboard);
+        assert_eq!(names(&soundboard), ["a"]);
+
+        // The folder is there, and empty of sounds: the direct sound goes, as when its file
+        // went; only a folder that cannot be read excuses its sounds.
+        fs::remove_file(folder.join("a.mp3")).unwrap();
+
         assert!(sync_linked_folder(&mut soundboard));
-        assert_eq!(names(&soundboard), ["Group", "a"]);
+        assert!(soundboard.children.is_empty());
     }
 
     #[test]
@@ -625,6 +862,28 @@ mod tests {
     }
 
     #[test]
+    fn a_watcher_reports_a_file_whose_extension_is_spelled_in_any_case() {
+        let dir = tempdir();
+        let recorder = Recorder::default();
+        let _watcher = start(dir.path(), &recorder);
+
+        let airhorn = dir.path().join("Airhorn.MP3");
+        fs::write(&airhorn, "x").unwrap();
+        assert!(
+            recorder.reports(FolderChange::Added(airhorn.clone())),
+            "the added file was not reported: {:?}",
+            recorder.batches()
+        );
+
+        fs::remove_file(&airhorn).unwrap();
+        assert!(
+            recorder.reports(FolderChange::Removed(airhorn)),
+            "the removed file was not reported: {:?}",
+            recorder.batches()
+        );
+    }
+
+    #[test]
     fn a_burst_of_activity_is_reported_as_one_batch() {
         let dir = tempdir();
         let recorder = Recorder::default();
@@ -681,7 +940,7 @@ mod tests {
         let _watcher = start(dir.path(), &recorder);
 
         fs::write(dir.path().join("notes.txt"), "x").unwrap();
-        fs::write(dir.path().join("Airhorn.MP3"), "x").unwrap();
+        fs::write(dir.path().join("notes.mp4"), "x").unwrap();
         fs::create_dir(dir.path().join("sub")).unwrap();
         fs::write(dir.path().join("sub").join("nested.mp3"), "x").unwrap();
         fs::create_dir(dir.path().join("folder.mp3")).unwrap();
