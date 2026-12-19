@@ -1703,9 +1703,6 @@ fn undo_change_rolls_back_every_field_the_settings_serialize() {
         sounds_location: PathBuf::from("sounds-before"),
         ptt_keys: vec![17, 42],
         process_keys_on_release: true,
-        window_size: vec![800.0, 600.0],
-        window_position: vec![10.0, 20.0],
-        window_is_maximized: true,
         quick_action_keys: BTreeMap::from([(ActionName::StopSounds, vec![7])]),
         quick_action_states: BTreeMap::from([(ActionName::ToggleKeybinds, true)]),
         locale: Locale::Ru,
@@ -1735,9 +1732,6 @@ fn undo_change_rolls_back_every_field_the_settings_serialize() {
         sounds_location: PathBuf::from("sounds-after"),
         ptt_keys: vec![1],
         process_keys_on_release: false,
-        window_size: vec![1024.0, 768.0],
-        window_position: vec![30.0, 40.0],
-        window_is_maximized: false,
         quick_action_keys: BTreeMap::from([(ActionName::PlayRandomSound, vec![9])]),
         quick_action_states: BTreeMap::from([(ActionName::ToggleKeybinds, false)]),
         locale: Locale::En,
@@ -2023,7 +2017,7 @@ fn a_profile_of_the_fork_is_copied_once_before_the_migration_sees_it() {
         .with_file_name("soundboards.json.pre-migration.bak");
     let playback_state_bak = storage
         .playback_state_path()
-        .with_file_name("PlaybackState.json.pre-migration.bak");
+        .with_file_name("playbackState.json.pre-migration.bak");
     let marker = storage.soundboards_path().with_file_name(".rust-migrated");
 
     let profile = load_profile(&storage);
@@ -3899,7 +3893,7 @@ fn a_session_without_a_hook_reports_its_end_to_the_window() {
 }
 
 // =====================================================================================
-// The transfer of the sounds (`docs/roadmaps/10-folders.md`)
+// The transfer of the sounds
 // =====================================================================================
 
 /// Every sound of the library with its file, in no particular order.

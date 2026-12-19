@@ -29,6 +29,8 @@ use tauri::{
 use crate::shutdown::{self, AfterWindowGone};
 use crate::state::{App, AppState};
 
+pub(crate) mod geometry;
+
 /// The label of the main window, in `tauri.conf.json` and here.
 pub const MAIN: &str = "main";
 
@@ -105,7 +107,7 @@ pub fn on_event(window: &Window, event: &WindowEvent) {
             shutdown::start(handle.clone());
         }
         WindowEvent::Resized(_) => {
-            if app.is_unloading() {
+            if app.is_unloading() || app.is_creating() {
                 return;
             }
             // The size the event carries is no minimized signal (the runtime reads it again
@@ -123,7 +125,7 @@ pub fn on_event(window: &Window, event: &WindowEvent) {
             }
         }
         WindowEvent::Moved(_) => {
-            if !app.is_unloading() {
+            if !app.is_unloading() && !app.is_creating() {
                 remember(handle, &app);
             }
         }
@@ -216,33 +218,61 @@ pub fn close_from_titlebar(handle: &AppHandle) {
     }
 }
 
+/// Reads the geometry of the main window from its own file, or from the settings of a version
+/// before that file, and keeps it for the window that is to be made. Called before anything of
+/// the profile is saved.
+pub fn load_window_state(handle: &AppHandle, app: &App) {
+    let monitors = monitors(handle);
+    let state = geometry::load(app.storage(), &monitors, app.backup_blocked());
+    app.set_window_state(state);
+}
+
 /// Writes down where the window is and how big, for the next time it is made. A window that is
 /// maximized or minimized keeps the place and the size it had when it was neither: those are
-/// what it comes back to. Nothing is written to disk here; the settings are saved at exit.
+/// what it comes back to. Nothing is written to disk here; the geometry is saved before the
+/// window is destroyed for the tray and when the application exits.
 pub fn remember_geometry(window: &WebviewWindow, app: &App) {
-    let (Ok(maximized), Ok(minimized), Ok(scale)) = (
-        window.is_maximized(),
-        window.is_minimized(),
-        window.scale_factor(),
-    ) else {
+    let Ok(minimized) = window.is_minimized() else {
         return;
     };
-    app.edit_settings(|settings| {
-        settings.window_is_maximized = maximized;
-        if maximized || minimized {
-            return;
-        }
-        if let Ok(size) = window.inner_size() {
-            let size = size.to_logical::<f64>(scale);
-            if size.width >= 1.0 && size.height >= 1.0 {
-                settings.window_size = vec![size.width, size.height];
-            }
-        }
-        if let Ok(position) = window.outer_position() {
-            let position = position.to_logical::<f64>(scale);
-            settings.window_position = vec![position.x, position.y];
-        }
+    if minimized {
+        return;
+    }
+    let Ok(maximized) = window.is_maximized() else {
+        return;
+    };
+    let scale_factor = window.scale_factor().ok();
+    let inner_size = window
+        .inner_size()
+        .ok()
+        .map(|size| [size.width, size.height]);
+    let outer_position = window
+        .outer_position()
+        .ok()
+        .map(|position| [position.x, position.y]);
+    app.edit_window_state(|state| {
+        geometry::remember(
+            state,
+            geometry::WindowObservation {
+                minimized,
+                maximized,
+                scale_factor,
+                inner_size,
+                outer_position,
+            },
+        );
     });
+}
+
+/// Saves the remembered geometry atomically. Nothing is written while the profile is blocked
+/// by a failed pre-migration backup.
+pub(crate) fn save_geometry(app: &App) {
+    if app.backup_blocked() {
+        return;
+    }
+    if let Err(error) = app.save_window_state() {
+        log::error!("windowState.json could not be saved: {error}");
+    }
 }
 
 fn remember(handle: &AppHandle, app: &App) {
@@ -274,6 +304,8 @@ fn unload(handle: &AppHandle, app: &Arc<App>) {
     tauri::async_runtime::spawn(async move {
         flush(&handle, &app).await;
         tauri::async_runtime::spawn_blocking(move || {
+            // Atomic replacement can retry on sharing violations. Keep it off the UI thread.
+            save_geometry(&app);
             if let Err(error) = window.destroy() {
                 log::error!("The main window could not be unloaded: {error}");
                 app.end_unload();
@@ -341,23 +373,31 @@ fn create(handle: &AppHandle, app: &App) -> Result<WebviewWindow, Box<dyn std::e
             })();"#,
         );
     }
-    if let [width, height] = settings.window_size.as_slice() {
-        if *width > 0.0 && *height > 0.0 {
-            builder = builder.inner_size(*width, *height);
-        }
-    }
-
     // Where it was, when that is on a screen. In the middle otherwise, as the fork placed a
-    // window whose place was gone.
-    let position = match settings.window_position.as_slice() {
-        [x, y] if on_a_monitor(handle, *x, *y) => Some((*x, *y)),
-        _ => None,
-    };
-    builder = match position {
-        Some((x, y)) if !settings.window_is_maximized => builder.position(x, y),
-        _ => builder.center(),
+    // window whose place was gone. The size is in logical pixels of the screen it is on, and
+    // the position is the physical one of the outer window.
+    let placement = geometry::placement(&app.window_state(), &monitors(handle));
+    if let Some([width, height]) = placement.size_logical {
+        builder = builder.inner_size(width, height);
+    }
+    builder = match placement.position_logical {
+        Some([x, y]) => builder.position(x, y),
+        None => builder.center(),
     };
     let window = builder.build()?;
+    // The builder takes logical pixels, whose conversion on a desktop of screens with different
+    // scales can pick another screen. The physical geometry is set once more, before the window
+    // is shown, so that it lands where it was saved.
+    if let Some([width, height]) = placement.size_physical {
+        if let Err(error) = window.set_size(tauri::PhysicalSize::new(width, height)) {
+            log::warn!("The size of the main window could not be restored: {error}");
+        }
+    }
+    if let Some([x, y]) = placement.position_physical {
+        if let Err(error) = window.set_position(tauri::PhysicalPosition::new(x, y)) {
+            log::warn!("The place of the main window could not be restored: {error}");
+        }
+    }
     #[cfg(windows)]
     if let Err(error) = window.with_webview(|webview| {
         use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings3;
@@ -388,7 +428,7 @@ fn create(handle: &AppHandle, app: &App) -> Result<WebviewWindow, Box<dyn std::e
             log::warn!("The zoom of the main window could not be set: {error}");
         }
     }
-    if settings.window_is_maximized {
+    if placement.maximized {
         let _ = window.maximize();
     }
     let _ = window.show();
@@ -397,23 +437,27 @@ fn create(handle: &AppHandle, app: &App) -> Result<WebviewWindow, Box<dyn std::e
     Ok(window)
 }
 
-/// Whether a point, in logical pixels, is on one of the screens. The scales of the screens are
-/// not known before there is a window on them: the primary screen's is taken for all.
-fn on_a_monitor(handle: &AppHandle, x: f64, y: f64) -> bool {
-    let Ok(monitors) = handle.available_monitors() else {
-        return false;
+/// The screens in physical pixels, the primary first: it is the screen a window without a
+/// remembered place is centered on, and the first one whose scale breaks a tie of an old
+/// logical position.
+fn monitors(handle: &AppHandle) -> Vec<geometry::MonitorGeometry> {
+    let make = |monitor: &tauri::Monitor| geometry::MonitorGeometry {
+        position: [monitor.position().x, monitor.position().y],
+        size: [monitor.size().width, monitor.size().height],
+        scale_factor: monitor.scale_factor(),
     };
-    let scale = handle
-        .primary_monitor()
-        .ok()
-        .flatten()
-        .map_or(1.0, |monitor| monitor.scale_factor());
-    let (x, y) = (x * scale, y * scale);
-    monitors.iter().any(|monitor| {
-        let (origin, size) = (monitor.position(), monitor.size());
-        let inside = |point: f64, start: i32, length: u32| {
-            point >= f64::from(start) && point <= f64::from(start) + f64::from(length)
-        };
-        inside(x, origin.x, size.width) && inside(y, origin.y, size.height)
-    })
+    let mut monitors: Vec<geometry::MonitorGeometry> = handle
+        .available_monitors()
+        .unwrap_or_default()
+        .iter()
+        .map(make)
+        .collect();
+    if let Ok(Some(primary)) = handle.primary_monitor() {
+        let primary = make(&primary);
+        if let Some(index) = monitors.iter().position(|monitor| *monitor == primary) {
+            let primary = monitors.remove(index);
+            monitors.insert(0, primary);
+        }
+    }
+    monitors
 }

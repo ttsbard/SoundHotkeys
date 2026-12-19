@@ -172,9 +172,6 @@ function defaultSettings(): ISettingsData {
 		soundsLocation: "",
 		pttKeys: [],
 		processKeysOnRelease: false,
-		windowSize: [],
-		windowPosition: [],
-		windowIsMaximized: false,
 		quickActionKeys: {},
 		quickActionStates: Object.fromEntries(
 			actionNames.map(name => [name, actionDefaults[name] ?? false])),
@@ -306,7 +303,7 @@ export class MockTransport implements Transport {
 		this.deviceList = clone(options.devices ?? defaultDevices());
 		this.defaultDurationMs = options.defaultDurationMs ?? 4000;
 		this.latestWithLog = options.latestWithLog ?? 0;
-		this.version = options.version ?? "0.1.0";
+		this.version = options.version ?? "2.0.0";
 		this.hookAvailable = options.hookAvailable ?? true;
 
 		for (const spec of options.soundboards ?? demoLibrary) this.seedBoard(spec);

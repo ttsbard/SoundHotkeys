@@ -41,6 +41,8 @@ pub struct AppState(pub Arc<App>);
 pub struct App {
     storage: Storage,
     settings: Arc<RwLock<SettingsData>>,
+    /// The saved geometry of the main window, kept apart from the settings (`windowState.json`).
+    window_state: RwLock<crate::window::geometry::WindowStateData>,
     core: Sender<Message>,
     audio: Arc<dyn AudioBackend>,
     /// Behind a lock: the input engine is started after the application exists, since its
@@ -84,6 +86,7 @@ impl App {
         Arc::new(Self {
             storage,
             settings: Arc::new(RwLock::new(settings)),
+            window_state: RwLock::new(crate::window::geometry::WindowStateData::default()),
             core,
             audio,
             input: RwLock::new(input),
@@ -136,8 +139,47 @@ impl App {
             .clone()
     }
 
-    /// Changes the settings without telling the core thread: for what no engine goes by, the
-    /// place and the size of the window, which are saved when the application exits.
+    /// The geometry of the main window as it was last remembered.
+    pub fn window_state(&self) -> crate::window::geometry::WindowStateData {
+        self.window_state
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Replaces the geometry of the main window, for what was read at startup.
+    pub fn set_window_state(&self, state: crate::window::geometry::WindowStateData) {
+        *self
+            .window_state
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = state;
+    }
+
+    /// Changes the geometry of the main window without telling the core thread: no engine goes
+    /// by it. It is written to `windowState.json` before the window leaves for the tray and at
+    /// exit.
+    pub fn edit_window_state(
+        &self,
+        change: impl FnOnce(&mut crate::window::geometry::WindowStateData),
+    ) {
+        change(
+            &mut self
+                .window_state
+                .write()
+                .unwrap_or_else(PoisonError::into_inner),
+        );
+    }
+
+    /// Saves the geometry of the main window, atomically. Nothing is written while the profile
+    /// is [`backup_blocked`](App::backup_blocked): the error of that is returned instead.
+    pub fn save_window_state(&self) -> Result<(), CoreError> {
+        if self.backup_blocked {
+            return Err(backup_blocked_error());
+        }
+        crate::window::geometry::save(&self.storage, &self.window_state())
+    }
+
+    /// Changes the settings without telling the core thread: for what no engine goes by.
     pub fn edit_settings(&self, change: impl FnOnce(&mut SettingsData)) {
         change(
             &mut self
@@ -236,6 +278,12 @@ impl App {
     /// The main window was made, or could not be: another ask for it makes one again.
     pub fn end_create(&self) {
         self.creating.store(false, Ordering::SeqCst);
+    }
+
+    /// Whether the main window is being made. Its first size and move events are no geometry of
+    /// the user to remember: the saved geometry is being put back then.
+    pub fn is_creating(&self) -> bool {
+        self.creating.load(Ordering::SeqCst)
     }
 
     /// Numbers a request to the window to hand over what it still holds before it goes away
@@ -338,9 +386,6 @@ pub(crate) fn undo_change(
         sounds_location,
         ptt_keys,
         process_keys_on_release,
-        window_size,
-        window_position,
-        window_is_maximized,
         locale,
         theme,
         zoom_factor,
@@ -1150,7 +1195,7 @@ impl Core {
             .save_playback_state(self.engine.playback_state())
         {
             Ok(()) => self.progress_dirty = false,
-            Err(error) => log::error!("PlaybackState.json could not be saved: {error}"),
+            Err(error) => log::error!("playbackState.json could not be saved: {error}"),
         }
     }
 

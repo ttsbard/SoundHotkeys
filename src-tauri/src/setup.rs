@@ -44,6 +44,10 @@ pub fn init(
 ) -> Result<(), Box<dyn std::error::Error>> {
     // The tray, and what a second copy of the application asks for: the window shown.
     let handle = handle.app_handle();
+    // The geometry of the window is read before anything can make or save it: before the tray
+    // and the single-instance callback can ask for the window, and before the profile is saved.
+    let shell_app = handle.state::<AppState>().0.clone();
+    window::load_window_state(handle, &shell_app);
     tray::create(handle)?;
     // What the registry says of the autostart, said once: an entry the user switched off in
     // the Task Manager, or one left for another path of the application, is seen here.
@@ -85,7 +89,6 @@ pub fn init(
     // The update checks (`updates/`): the scheduler starts once the shell is
     // up — whether this start has a window or sits in the tray — and runs
     // its startup pass after its settle delay, on its own.
-    let shell_app = handle.state::<AppState>().0.clone();
     let updates_state = handle
         .state::<Arc<crate::updates::UpdatesState>>()
         .inner()

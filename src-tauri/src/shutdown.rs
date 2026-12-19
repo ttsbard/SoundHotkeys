@@ -1,10 +1,7 @@
 //! How the application ends, whoever asks for it: the tray, the last window, or the system.
 //!
-//! The engines are stopped in the order the `before-quit` of the fork had, on the thread of the
-//! core, which owns the playback engine ([`Core::shutdown`]): the launches that started are
-//! committed, the playback state is written at once, every sound stops, the push to talk keys
-//! are let go, and the keyboard hook is stopped. Then the settings are saved, with the place
-//! the window was last seen in, and the process ends.
+//! Save window geometry, stop playback, release push-to-talk keys and
+//! unregister shortcuts before saving settings and exiting.
 //!
 //! Before any of it the window, while there is one, hands over what it still holds of the
 //! settings that is not saved ([`window::flush`](crate::window::flush)): with the webview gone,
@@ -74,6 +71,9 @@ async fn coordinate(handle: AppHandle) {
     if let Some(window) = handle.get_webview_window(window::MAIN) {
         window::remember_geometry(&window, &app);
     }
+    // The geometry is not a setting: it is saved in its own file, before the engines stop and
+    // while the window still exists.
+    window::save_geometry(&app);
 
     let stopping = Arc::clone(&app);
     let stopped =
@@ -88,7 +88,7 @@ async fn coordinate(handle: AppHandle) {
     // A profile whose files could not be backed up is never written.
     if !app.backup_blocked() {
         if let Err(error) = app.storage().save_settings(&app.settings()) {
-            log::error!("Settings.json could not be saved: {error}");
+            log::error!("settings.json could not be saved: {error}");
         }
     }
 

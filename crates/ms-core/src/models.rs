@@ -69,7 +69,7 @@ pub enum GroupBusyPolicy {
 }
 
 /// Language of the interface, saved in `Settings.json`. A profile without it, or with a
-/// value that is not known, is English (`docs/roadmaps/004-localization.md`).
+/// value that is not known, is English.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, Default,
 )]
@@ -468,7 +468,7 @@ pub struct GroupProgressView {
 // Playback state
 // =====================================================================================
 
-/// The persisted playback progress of every group, the content of `PlaybackState.json`. It is
+/// The persisted playback progress of every group, the content of `playbackState.json`. It is
 /// stored apart from the soundboards so that renaming a sound or moving the volume slider
 /// does not touch it.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -512,7 +512,7 @@ pub struct GroupProgress {
 /// A field that is missing, `null` or of the wrong type falls back to its default, like in the
 /// fork's `Settings.convert()`, so a profile of an older version loads as it is. For the same
 /// reason the type cannot carry a partial update coming from the UI.
-/// What the `×` of the title bar does (`docs/roadmaps/07-startup-and-window.md`). `Alt+F4`
+/// What the `×` of the title bar does. `Alt+F4`
 /// and every close of the system end the application whatever this says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -533,8 +533,7 @@ pub const DEFAULT_ZOOM: f64 = 1.0;
 pub const MIN_ZOOM: f64 = 0.2;
 pub const MAX_ZOOM: f64 = 2.0;
 
-/// The least and the greatest interval of the periodic update check, in days
-/// (`docs/roadmaps/09-updates.md`).
+/// The least and the greatest interval of the periodic update check, in days.
 pub const UPDATES_MIN_INTERVAL_DAYS: u32 = 1;
 pub const UPDATES_MAX_INTERVAL_DAYS: u32 = 7;
 
@@ -570,7 +569,7 @@ fn default_updates_check_interval_days() -> u32 {
     UPDATES_MIN_INTERVAL_DAYS
 }
 
-/// The schedule of the update checks (`docs/roadmaps/09-updates.md`, stage 2):
+/// The schedule of the update checks:
 /// the two switches and the interval alone. What the checks found — the last
 /// release, the times and the code of the last attempt, the hidden version —
 /// lives in `<app data>/SoundHotkeys/updates/state.json` instead, so a check
@@ -670,13 +669,9 @@ pub struct SettingsData {
     pub ptt_keys: Vec<u32>,
     /// Hotkeys fire on the first key released instead of on the keys pressed.
     pub process_keys_on_release: bool,
-    /// The last size of the main window: `[width, height]`.
-    #[serde(serialize_with = "serialize_js_numbers")]
-    pub window_size: Vec<f64>,
-    /// The last position of the main window: `[x, y]`.
-    #[serde(serialize_with = "serialize_js_numbers")]
-    pub window_position: Vec<f64>,
-    pub window_is_maximized: bool,
+    // The geometry of the main window is not a setting: it is kept in `windowState.json` of the
+    // shell (`window/geometry.rs`), and a profile before that file has its old fields read there
+    // once.
     /// The hotkey of every quick action that has one.
     pub quick_action_keys: BTreeMap<ActionName, Vec<u32>>,
     /// Whether each quick action is on.
@@ -698,7 +693,7 @@ pub struct SettingsData {
 }
 
 impl Default for SettingsData {
-    /// A new profile: the defaults of the table of `docs/roadmaps/07-startup-and-window.md`.
+    /// A new profile: default settings.
     /// The `×` leaves the application in its tray and the "−" minimizes on the taskbar, and
     /// neither way of starting with Windows is on. A profile of the fork is another thing
     /// altogether: it is read (`from_json`), not defaulted.
@@ -719,9 +714,6 @@ impl Default for SettingsData {
             sounds_location: PathBuf::new(),
             ptt_keys: Vec::new(),
             process_keys_on_release: false,
-            window_size: Vec::new(),
-            window_position: Vec::new(),
-            window_is_maximized: false,
             quick_action_keys: BTreeMap::new(),
             quick_action_states: default_quick_action_states(),
             locale: Locale::default(),
@@ -817,9 +809,6 @@ impl SettingsData {
             sounds_location: string(data, "soundsLocation").unwrap_or_default().into(),
             ptt_keys: data.get("pttKeys").and_then(keycodes).unwrap_or_default(),
             process_keys_on_release: boolean(data, "processKeysOnRelease").unwrap_or(false),
-            window_size: numbers(data, "windowSize"),
-            window_position: numbers(data, "windowPosition"),
-            window_is_maximized: boolean(data, "windowIsMaximized").unwrap_or(false),
             quick_action_keys: quick_action_keys(data),
             quick_action_states: quick_action_states(data),
             locale: Locale::parse(string(data, "locale")),
@@ -1008,7 +997,7 @@ impl KeyRecordingSession {
 // Reading, the way the fork's convert() loaders work
 // =====================================================================================
 
-/// Reads the `groups` object of `PlaybackState.json` (`parsePlaybackState`): a missing or
+/// Reads the `groups` object of `playbackState.json` (`parsePlaybackState`): a missing or
 /// non-object value gives an empty state and a damaged entry is skipped.
 fn de_groups<'de, D: Deserializer<'de>>(
     deserializer: D,
@@ -1114,10 +1103,6 @@ fn number(data: &Map<String, Value>, key: &str) -> Option<f64> {
     data.get(key).and_then(Value::as_f64)
 }
 
-fn array<'a>(data: &'a Map<String, Value>, key: &str) -> Option<&'a [Value]> {
-    data.get(key).and_then(Value::as_array).map(Vec::as_slice)
-}
-
 fn object<'a>(data: &'a Map<String, Value>, key: &str) -> Option<&'a Map<String, Value>> {
     data.get(key).and_then(Value::as_object)
 }
@@ -1127,12 +1112,6 @@ fn index(data: &Map<String, Value>, key: &str) -> usize {
     number(data, key)
         .filter(|value| *value >= 0.0 && value.fract() == 0.0)
         .map_or(0, |value| value as usize)
-}
-
-fn numbers(data: &Map<String, Value>, key: &str) -> Vec<f64> {
-    array(data, key)
-        .map(|values| values.iter().filter_map(Value::as_f64).collect())
-        .unwrap_or_default()
 }
 
 // =====================================================================================
@@ -1164,14 +1143,6 @@ impl Serialize for JsNumber {
 
 fn serialize_js_number<S: Serializer>(value: &f64, serializer: S) -> Result<S::Ok, S::Error> {
     JsNumber(*value).serialize(serializer)
-}
-
-fn serialize_js_numbers<S: Serializer>(values: &[f64], serializer: S) -> Result<S::Ok, S::Error> {
-    values
-        .iter()
-        .map(|value| JsNumber(*value))
-        .collect::<Vec<_>>()
-        .serialize(serializer)
 }
 
 #[cfg(test)]
@@ -1331,15 +1302,6 @@ mod tests {
         57
     ],
     "processKeysOnRelease": true,
-    "windowSize": [
-        1200,
-        800
-    ],
-    "windowPosition": [
-        120,
-        80
-    ],
-    "windowIsMaximized": false,
     "quickActionKeys": {
         "stopSounds": [
             57
@@ -1358,7 +1320,7 @@ mod tests {
     }
 }"#;
 
-    /// `PlaybackState.json` as the fork writes it.
+    /// `playbackState.json` as the fork writes it.
     const PLAYBACK_STATE_JSON: &str = r#"{
     "groups": {
         "0f1e2d3c-4b5a-4968-8776-655443322110": {
@@ -1694,9 +1656,6 @@ mod tests {
                 sounds_location: PathBuf::from("D:\\Sounds"),
                 ptt_keys: vec![29, 57],
                 process_keys_on_release: true,
-                window_size: vec![1200.0, 800.0],
-                window_position: vec![120.0, 80.0],
-                window_is_maximized: false,
                 quick_action_keys: BTreeMap::from([
                     (ActionName::StopSounds, vec![57]),
                     (ActionName::ToggleKeybinds, vec![42, 75]),
@@ -1721,7 +1680,7 @@ mod tests {
 
     #[test]
     fn a_new_profile_starts_with_the_answers_of_the_table() {
-        // `docs/roadmaps/07-startup-and-window.md`: the × leaves the application in its tray,
+        // The × leaves the application in its tray,
         // the "−" minimizes on the taskbar, and neither way of starting with Windows is on.
         let fresh = SettingsData::default();
         assert_eq!(fresh.close_action, CloseAction::Tray);
@@ -2072,8 +2031,6 @@ mod tests {
         assert_eq!(settings.latest_log_viewed, 0);
         assert_eq!(settings.sounds_location, PathBuf::new());
         assert!(settings.ptt_keys.is_empty());
-        assert!(settings.window_size.is_empty());
-        assert_eq!(settings.window_position, [1.0, 2.5]);
         // Only the known actions with a value of the right type make it in.
         assert_eq!(
             settings.quick_action_keys,
@@ -2106,6 +2063,27 @@ mod tests {
                 SettingsData::default()
             );
         }
+    }
+
+    #[test]
+    fn the_window_geometry_is_not_part_of_the_settings() {
+        let saved = serde_json::to_value(SettingsData::default()).unwrap();
+        for key in ["windowSize", "windowPosition", "windowIsMaximized"] {
+            assert!(
+                saved.get(key).is_none(),
+                "{key} was saved with the settings"
+            );
+        }
+        // A profile of an older version still reads: its old geometry is left to
+        // `windowState.json`, and the settings around it are kept.
+        let legacy: SettingsData = serde_json::from_value(json!({
+            "mainDevice": "Headphones",
+            "windowSize": [1200, 800],
+            "windowPosition": [120, 80],
+            "windowIsMaximized": true
+        }))
+        .unwrap();
+        assert_eq!(legacy.main_device, "Headphones");
     }
 
     #[test]

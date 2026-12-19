@@ -36,7 +36,6 @@ fn check_draft(draft: &Map<String, Value>) -> Result<(), CommandError> {
         let (expected, fits) = match key.as_str() {
             "showSoundDragTutorial"
             | "processKeysOnRelease"
-            | "windowIsMaximized"
             | "minimizeToTaskbar"
             | "startOnWindowsLogin"
             | "startMinimizedToTray" => ("a flag", value.is_boolean()),
@@ -68,12 +67,6 @@ fn check_draft(draft: &Map<String, Value>) -> Result<(), CommandError> {
             ),
             "selectedSoundboard" | "latestLogViewed" => ("a count", value.as_u64().is_some()),
             "pttKeys" => ("a list of keys", is_keycodes(value)),
-            "windowSize" | "windowPosition" => (
-                "a list of numbers",
-                value
-                    .as_array()
-                    .is_some_and(|list| list.iter().all(Value::is_number)),
-            ),
             "quickActionKeys" => (
                 "the keys of the actions",
                 is_action_object(value, is_keycodes),

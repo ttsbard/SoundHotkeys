@@ -122,9 +122,6 @@ export interface ISettingsData {
 	soundsLocation: string,
 	pttKeys: number[],
 	processKeysOnRelease: boolean,
-	windowSize: number[],
-	windowPosition: number[],
-	windowIsMaximized: boolean,
 	/** The hotkey of every quick action that has one. A JSON object on the wire (Tauri does not
 	 * carry `Map`s), so an action without an entry simply has none. */
 	quickActionKeys: Partial<Record<ActionName, number[]>>,
@@ -140,7 +137,7 @@ export interface ISettingsData {
 	 * 100%. Saved like any other setting, so that the window is made again with it — from the
 	 * tray, or after a start. */
 	zoomFactor?: number,
-	/** The schedule of the update checks (`docs/roadmaps/09-updates.md`). A profile saved
+	/** The schedule of the update checks. A profile saved
 	 * without it has the defaults: one check at startup, none periodic, a one-day interval.
 	 * The section is sent whole on every save of it. */
 	updates: UpdateSettings,
