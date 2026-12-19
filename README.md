@@ -4,7 +4,7 @@
 
 [English](#english) · [На русском](#русский) · [Issues](https://github.com/ttsbard/SoundHotkeys/issues)
 
-![SoundHotkeys with demo clips and groups / Панель с примерами звуков и групп](docs/images/soundhotkeys.png)
+![SoundHotkeys with demo clips and groups / Панель с примерами звуков и групп](docs/images/soundhotkeys-shortcuts.png)
 
 ## English
 
@@ -22,7 +22,9 @@ Download the x64 installer from [the latest release](https://github.com/ttsbard/
 
 [User guide](docs/en/guide.md) · [Profiles and troubleshooting](docs/en/profile.md) · [Build from source](docs/development/build.md)
 
-### License
+### Credits and license
+
+[Mega Soundboard](https://github.com/Tom4nt/Mega-Soundboard) by Tom4nt inspired SoundHotkeys and served as a reference for its interface and playback controls. We adapted parts of the interface and visual assets under the [MIT license](LICENSES/Mega-Soundboard-0.8-MIT.txt).
 
 SoundHotkeys is licensed under [GNU GPL v3 only](LICENSE). Third-party notices and font credits are in [LICENSES](LICENSES/NOTICE.txt).
 
@@ -42,6 +44,8 @@ SoundHotkeys is licensed under [GNU GPL v3 only](LICENSE). Third-party notices a
 
 [Руководство](docs/ru/guide.md) · [Профиль и решение проблем](docs/ru/profile.md) · [Сборка из исходников](docs/development/build.md)
 
-### Лицензия
+### Благодарности и лицензия
+
+[Mega Soundboard](https://github.com/Tom4nt/Mega-Soundboard) от Tom4nt вдохновил нас на создание SoundHotkeys и послужил примером при разработке интерфейса и управления воспроизведением. Часть интерфейса и графических ресурсов мы адаптировали по [лицензии MIT](LICENSES/Mega-Soundboard-0.8-MIT.txt).
 
 SoundHotkeys распространяется по [GNU GPL только версии 3](LICENSE). Уведомления сторонних компонентов и сведения о шрифтах — в [LICENSES](LICENSES/NOTICE.txt).
