@@ -16,6 +16,12 @@ The **Quick Settings** button next to **Stop All** opens the switches above the 
 
 The look of the window is picked in **Settings → Language and theme**: the language of the interface and the theme, dark (the default) or light. Every setting is saved as soon as it is changed — there is no Save button, and **Back** or Esc only leaves the page. The light theme applies from the moment it is picked; after a start and on the way back from the tray, the window opens in the theme and at the zoom that were saved.
 
+## Where the files are
+
+**Settings → Folders** says where the two folders of the profile are, and opens either of them: the **Configuration folder** holds `settings.json`, `soundboards.json` and the logs, and the **Sounds folder** is where imported sounds go. Each row has **Open**, which shows the folder in the file manager.
+
+The sounds move to another folder with **Change…**, which asks for a folder and shows what it is about to do: where the sounds are now, where they would go, and how much of them there is. **Transfer** copies every file of the sounds folder into the new one, says how far it is, and rewrites the paths of the cards — the sounds keep playing, and nothing is deleted from the old folder until the copy is whole and the profile is saved. Sounds whose files are outside the sounds folder, and the linked folder of a soundboard, are never touched. **Reset** moves the sounds back to the standard folder the same way; it is only on while the sounds are somewhere else. If the target folder already holds sounds of its own, nothing is merged: empty it first, or pick another folder. While the move is running, the dialog cannot be closed, and if it fails, nothing is lost — the files are where they were, and the dialog offers to try again.
+
 ## Play a group with one key
 
 Click **+** under Groups. Drag three clips into the group or add files with its own **+** button. Choose **Edit** from the group menu, assign a shortcut for the whole group, pick a mode and save.

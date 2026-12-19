@@ -52,5 +52,6 @@ pub fn stop_key_recording_session(state: State<'_, AppState>, session_id: String
 /// hotkey off.
 #[tauri::command]
 pub fn set_text_input_active(state: State<'_, AppState>, active: bool) {
+    log::debug!("text input active: {active}");
     state.0.input().set_text_input_active(active);
 }

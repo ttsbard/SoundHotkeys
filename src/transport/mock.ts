@@ -27,6 +27,7 @@ import { validSoundExts } from "../shared/sharedUtils";
 import type {
 	Audio, AudioDeviceInfo, GroupBusyPolicy, GroupMode, IGroupData, IGroupProgressView,
 	IInitialContent, ISoundData, ISettingsData, ISoundboardData, PlaybackEvent,
+	SoundsTransferPrepareInfo, SoundsTransferProgressDto, SoundsTransferResult, StorageInfo,
 } from "../shared/models/dataInterfaces";
 import { actionDefaults, actionNames, actionState } from "../shared/quickActions";
 import type { Transport, TransportEventSink } from "../transport";
@@ -266,6 +267,15 @@ export class MockTransport implements Transport {
 	readonly openedReleases: string[] = [];
 	/** The directory new sounds are copied to. */
 	readonly defaultMovePath = "C:\\SoundHotkeys\\Sounds";
+	/** The folder of the profile the mock reports: `settings.json` and the rest of it. */
+	readonly configDir = "C:\\Users\\You\\AppData\\Roaming\\SoundHotkeys";
+	/** What `prepareSoundsTransfer` answers with, until it is changed: what the tests stage
+	 * for the transfer modal to show. Without it, the mock counts the sounds of the folder. */
+	nextTransferPrepare: SoundsTransferPrepareInfo | null = null;
+	/** The progress the next transfers report, one list per transfer: what the tests stage
+	 * for the modal to see. Without staging, a transfer reports preparing, one copying step
+	 * and finalizing. */
+	transferProgressQueue: Array<Array<Omit<SoundsTransferProgressDto, "operationId">>> = [];
 	/** Asked before every command; the error it returns refuses the command. */
 	refusing: ((name: string, args: unknown[]) => CommandErrorDto | undefined) | null = null;
 
@@ -404,6 +414,54 @@ export class MockTransport implements Transport {
 	 * the window cached before is not changed by it. */
 	setDevices(devices: AudioDeviceInfo[]): void {
 		this.deviceList.splice(0, this.deviceList.length, ...clone(devices));
+	}
+
+	//#endregion
+
+	//#region The folders and the transfer of the sounds
+
+	/** The folder the sounds are in now: what the settings name, or the standard one. */
+	currentSoundsDir(): string {
+		return this.settingsValue.soundsLocation || this.defaultMovePath;
+	}
+
+	/** A folder as the paths of the sounds are told apart by: the separators of Windows, and
+	 * no mind for the case of the letters, the way the backend reads a path. */
+	private dirKey(dir: string): string {
+		return dir.replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
+	}
+
+	/** The sounds of the library whose file is inside the folder. */
+	private soundsInside(dir: string): MockNode[] {
+		const key = `${this.dirKey(dir)}\\`;
+		return [...this.nodes.values()].filter(node => !isGroup(node)
+			&& this.dirKey((node.data as ISoundData).path).startsWith(key));
+	}
+
+	/** The target of a transfer: the folder picked, or the standard one for a reset. */
+	private transferTarget(path: string | null): string {
+		const picked = path?.trim();
+		return picked ? picked : this.defaultMovePath;
+	}
+
+	/** What a completed transfer leaves the library as: the sounds inside the old folder carry
+	 * the new one in the place of it, and the settings name it — nothing for the standard one.
+	 * The window is told of the settings, as the backend does. */
+	private applySoundsTransfer(path: string | null): void {
+		const old = this.currentSoundsDir();
+		const target = this.transferTarget(path);
+		const oldKey = this.dirKey(old);
+		const join = target.endsWith("\\") ? "" : "\\";
+		for (const node of this.nodes.values()) {
+			if (isGroup(node)) continue;
+			const data = node.data as ISoundData;
+			if (!this.dirKey(data.path).startsWith(`${oldKey}\\`)) continue;
+			// The letters were only read, not rewritten: what followed the old folder keeps its
+			// own case.
+			data.path = `${target}${join}${data.path.slice(oldKey.length + 1)}`;
+		}
+		this.settingsValue.soundsLocation = path?.trim() ?? "";
+		this.emit("settingsChanged", clone(this.settingsValue));
 	}
 
 	//#endregion
@@ -1391,6 +1449,57 @@ export class MockTransport implements Transport {
 			openRelease: async url => {
 				this.check("openRelease", [url]);
 				this.openedReleases.push(url);
+			},
+
+			getStorageInfo: async (): Promise<StorageInfo> => {
+				this.check("getStorageInfo");
+				return {
+					configDir: this.configDir,
+					soundsDir: this.currentSoundsDir(),
+					isDefaultSoundsDir: this.settingsValue.soundsLocation === "",
+				};
+			},
+			openConfigFolder: async () => {
+				this.check("openConfigFolder");
+			},
+			openSoundsFolder: async () => {
+				this.check("openSoundsFolder");
+			},
+			prepareSoundsTransfer: async (path: string | null): Promise<SoundsTransferPrepareInfo> => {
+				this.check("prepareSoundsTransfer", [path]);
+				// What a test staged stands for the scan of the backend.
+				if (this.nextTransferPrepare) return clone(this.nextTransferPrepare);
+				const source = this.currentSoundsDir();
+				const target = this.transferTarget(path);
+				if (this.dirKey(source) === this.dirKey(target)) {
+					throw { code: "storage.transferFailed", message: "the sounds are in the folder they were asked for", retryable: false } satisfies CommandErrorDto;
+				}
+				// There are no files behind the paths of the mock: a sound stands for a
+				// megabyte of itself, and the total says how many of them there are.
+				return {
+					sourcePath: source,
+					targetPath: target,
+					totalBytes: this.soundsInside(source).length * 1_000_000,
+				};
+			},
+			transferSounds: async (path: string | null, operationId: string): Promise<SoundsTransferResult> => {
+				this.check("transferSounds", [path, operationId]);
+				// One transfer at a time, as with the backend: the one before is done, and a
+				// test that holds it holds everything after it too.
+				const total = this.soundsInside(this.currentSoundsDir()).length * 1_000_000;
+				const staged = this.transferProgressQueue.shift() ?? [
+					{ phase: "preparing", completedBytes: 0, totalBytes: total },
+					{ phase: "copying", completedBytes: total, totalBytes: total },
+					{ phase: "finalizing", completedBytes: total, totalBytes: total },
+				];
+				for (const step of staged) {
+					this.emit("soundsTransferProgress", { ...step, operationId });
+				}
+				this.applySoundsTransfer(path);
+				return {
+					path: this.currentSoundsDir(),
+					isDefault: this.settingsValue.soundsLocation === "",
+				};
 			},
 		};
 	}

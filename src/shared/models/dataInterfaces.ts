@@ -148,6 +148,41 @@ export interface ISettingsData {
 
 export type OptionalSettings = Optional<ISettingsData>;
 
+/** Where the profile lives, and where the sounds are in it (`StorageInfo` of the backend).
+ * The folder of the configuration holds `settings.json`, `soundboards.json` and the logs. */
+export interface StorageInfo {
+	configDir: string,
+	soundsDir: string,
+	/** Whether the sounds are in the standard folder, where imports go without a setting:
+	 * what the reset of the folders section is about. */
+	isDefaultSoundsDir: boolean,
+}
+
+/** What preparing a transfer of the sounds found: what moves, where to, and how much of it. */
+export interface SoundsTransferPrepareInfo {
+	sourcePath: string,
+	targetPath: string,
+	totalBytes: number,
+}
+
+/** The phases of a transfer of the sounds, as the progress event names them. */
+export type SoundsTransferPhase = "preparing" | "copying" | "finalizing";
+
+/** The progress of a running transfer of the sounds (`soundsTransferProgress`). The window
+ * listens for the events of its own attempt alone, by the operation id it named it with. */
+export interface SoundsTransferProgressDto {
+	operationId: string,
+	phase: SoundsTransferPhase,
+	completedBytes: number,
+	totalBytes: number,
+}
+
+/** What a completed transfer of the sounds left the folders as. */
+export interface SoundsTransferResult {
+	path: string,
+	isDefault: boolean,
+}
+
 /** A sound that was added, but whose original file could not be removed afterwards: the sound
  * plays from its imported file, and the original is still where it was. */
 export interface IImportCleanupFailure {

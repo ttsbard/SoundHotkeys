@@ -46,7 +46,8 @@ const sliderValue = (slider: Element): number => Number(one<HTMLInputElement>("i
 const isOn = (toggler: Element): boolean => toggler.querySelector(".toggler-box")?.classList.contains("toggled") ?? false;
 const isDisabled = (toggler: Element): boolean => toggler.classList.contains("disabled");
 const keysOf = (recorder: Element): Array<string | undefined> => all(".key", recorder).map(key => key.textContent);
-const locationInput = (): HTMLInputElement => one<HTMLInputElement>(`${form} ms-fileselector input`);
+const folderPaths = (): Array<string | undefined> => all(`${form} .settings-folder-path`).map(path => path.textContent);
+const folderButtons = (): HTMLButtonElement[] => all<HTMLButtonElement>(`${form} .settings-folder button`);
 const openSettings = async (): Promise<void> => {
 	click(one(settingsButton));
 	await settle();
@@ -89,7 +90,7 @@ describe("the settings tab", () => {
 		expect(textOf(`${form} .settings-header h1`)).toBe("Settings");
 		expect(textOf(`${form} .settings-back span`)).toBe("Back to the soundboard");
 	expect(all(`${form} .settings-section-title`).map(title => title.textContent))
-		.toEqual(["Language and theme", "Audio Devices", "Hotkeys", "Startup and window behavior", "Sound location", "Zoom factor", "Updates"]);
+		.toEqual(["Language and theme", "Audio Devices", "Hotkeys", "Startup and window behavior", "Folders", "Zoom factor", "Updates"]);
 		// There is nothing to save with: every change saves itself, and the form has no footer.
 		expect(document.querySelector(`${form} .settings-footer`)).toBeNull();
 		expect(all("button", one(form)).map(button => button.textContent)).not.toContain("Save");
@@ -134,10 +135,14 @@ describe("the settings tab", () => {
 			"Stop all sounds", "Play random sound", "Toggle keybinds", "Toggle sound overlap", "Toggle sound looping",
 			"PTT keys to press",
 			"When minimized", "When the close button is clicked",
+			"Configuration folder", "Sounds folder",
 			"Check interval",
 		]);
 		expect(recorders().map(keysOf)).toEqual([["Shift", "Z"], [], [], [], [], ["Ctrl", "V"]]);
-		expect(locationInput().value).toBe("C:\\SoundHotkeys\\Sounds");
+		// The folders: where the profile is, and where the sounds are — said, with the ways to
+		// open them and to move the sounds somewhere else. Nothing is saved for any of it.
+		expect(folderPaths()).toEqual([app.configDir, "C:\\SoundHotkeys\\Sounds"]);
+		expect(folderButtons().map(button => button.textContent)).toEqual(["Open", "Open", "Change…", "Reset"]);
 		// Under the list of the ×, what hiding in the tray means. The hint of the zoom carries
 		// its keys as elements, never as markup of the message. The interval of the periodic
 		// update check says what it is for, under its list.
@@ -276,84 +281,55 @@ describe("the settings tab", () => {
 		expect(sliders().map(sliderValue)).toEqual([0.25, 0.4, 1]);
 	});
 
-	test("takes the location in only when its editing is over, and never writes the default shown for an empty setting", async () => {
+	test("says where the folders are, opens both, and asks for the sounds to move only through the dialog", async () => {
+		// The test before left the form open, speaking Russian: the buttons are read in
+		// English here, and are given the Russian back before the test is over.
 		app.clearHistory();
-		const input = locationInput();
-		// Typed into, the field saves nothing per character.
-		type(input, "D:/Other");
-		expect(app.callsTo("parsePath")).toHaveLength(0);
-		expect(app.callsTo("saveSettings")).toHaveLength(0);
-		// Entered: checked, saved as the path the backend reads from it, and shown as that.
-		enter(input);
-		await settle();
-		expect(app.callsTo("parsePath")).toEqual([["D:/Other"]]);
-		expect(patches()).toEqual([{ soundsLocation: "D:\\Other" }]);
-		expect(input.value).toBe("D:\\Other");
-
-		// An empty setting shows the default location. The field is let go of as it is: the
-		// default is not written in place of the empty value.
-		window.actions.saveSettings({ soundsLocation: "" });
-		await settle();
-		expect(input.value).toBe(app.defaultMovePath);
-		app.clearHistory();
-		enter(input);
-		await settle();
-		expect(app.callsTo("saveSettings")).toHaveLength(0);
-		// Nor when another field is saved: the patch carries that field alone.
 		choose(nth(`${form} ms-dropdown`, 0), "English");
 		await settle();
-		expect(patches()).toEqual([{ locale: "en" }]);
-		expect(app.savedSettings().soundsLocation).toBe("");
-		expect(input.value).toBe(app.defaultMovePath);
-
-		// A folder picked in the dialog of the system is taken in as entered.
 		app.clearHistory();
-		app.nextBrowsedFolder = "E:\\Picked";
-		click(one<HTMLButtonElement>(".fileselector-button", one(form)));
+		// The reset is on while the sounds are somewhere but the standard folder.
+		expect(folderButtons()[3]!.disabled).toBe(false);
+		// Each Open asks the file manager for its folder, and nothing is saved for it.
+		click(folderButtons()[0]!);
+		click(folderButtons()[1]!);
 		await settle();
-		expect(patches()).toEqual([{ soundsLocation: "E:\\Picked" }]);
-		expect(input.value).toBe("E:\\Picked");
-
-		// Left while the field still holds a path that was being typed: it is taken in as a
-		// field let go of is.
-		app.clearHistory();
-		type(input, "F:\\Typed");
+		expect(app.callsTo("openConfigFolder")).toHaveLength(1);
+		expect(app.callsTo("openSoundsFolder")).toHaveLength(1);
 		expect(app.callsTo("saveSettings")).toHaveLength(0);
-		await back();
-		expect(isOpen()).toBe(false);
-		expect(patches()).toEqual([{ soundsLocation: "F:\\Typed" }]);
-		expect(app.savedSettings().soundsLocation).toBe("F:\\Typed");
-	});
 
-	test("refuses a location that is not one, says so, and does not keep the language from being changed", async () => {
-		app.clearHistory();
-		await openSettings();
-		const input = locationInput();
-		type(input, "Sounds");
-		enter(input);
+		// «Изменить…»: a folder picked in the dialog of the system is where the sounds would
+		// go, and the dialog of the transfer is the only way anything is written for it.
+		app.nextBrowsedFolder = "D:\\NewSounds";
+		click(byText("button", "Change…", one(form)));
 		await settle();
-		// Nothing is written; the field goes back to what is saved, and says what is wrong.
-		expect(app.callsTo("saveSettings")).toHaveLength(0);
-		expect(input.value).toBe("F:\\Typed");
-		expect(input.classList.contains("warn")).toBe(true);
-		const dialog = lastDialog();
-		expect(textOf("h1", dialog)).toBe("Settings");
-		expect(textOf(".modal-body p", dialog)).toBe("Enter the path of a folder, for example C:\\SoundHotkeys\\Sounds.");
+		expect(app.callsTo("browseFolder")).toHaveLength(1);
+		expect(app.callsTo("prepareSoundsTransfer")).toEqual([["D:\\NewSounds"]]);
+		const dialog = all<HTMLElement>("ms-soundstransfermodal").at(-1)!;
+		expect(textOf("h1", dialog)).toBe("Move the sounds");
+		expect(folderPaths()[1]).toBe("C:\\SoundHotkeys\\Sounds");
 		// The first Escape answers the dialog alone; the form stays for the next one.
 		escape();
 		await settle();
 		expect(isOpen()).toBe(true);
-		expect(app.callsTo("parsePath")).toEqual([["Sounds"]]);
 
-		// The error of the path is the path's: a language picked right after is saved.
+		// «Сбросить» is the same dialog, for the standard folder: nothing is written for the
+		// ask of it alone.
+		app.clearHistory();
+		click(byText("button", "Reset", one(form)));
+		await settle();
+		expect(app.callsTo("prepareSoundsTransfer")).toEqual([[null]]);
+		escape();
+		await settle();
+		expect(app.callsTo("saveSettings")).toHaveLength(0);
+		expect(isOpen()).toBe(true);
+		expect(app.savedSettings().soundsLocation).toBe("C:\\SoundHotkeys\\Sounds");
+
+		// The tests that follow read their texts in Russian, and open the form themselves.
 		choose(nth(`${form} ms-dropdown`, 0), "Русский");
 		await settle();
-		expect(patches()).toEqual([{ locale: "ru" }]);
-		expect(app.savedSettings()).toMatchObject({ locale: "ru", soundsLocation: "F:\\Typed" });
-		expect(textOf(`${form} .settings-back span`)).toBe("Назад к панели");
-		escape();
+		await back();
 		expect(isOpen()).toBe(false);
-		expect(app.callsTo("saveSettings")).toHaveLength(1);
 	});
 
 	test("says a refused save, puts the field back unless it changed again, and lets the next change through", async () => {
@@ -486,7 +462,8 @@ describe("the settings tab", () => {
 		expect(selected(nth(`${form} ms-dropdown`, 5))).toBe("Завершить работу");
 		expect(keysOf(nth(`${form} ms-keyrecorder`, 5))).toEqual(["F13"]);
 		expect(keysOf(nth(`${form} ms-keyrecorder`, 1))).toEqual(["F2"]);
-		expect(locationInput().value).toBe("D:\\Elsewhere");
+		// The folder the sounds moved to elsewhere is said by the section, asked for again.
+		expect(folderPaths()[1]).toBe("D:\\Elsewhere");
 		window.actions.saveSettings({ theme: "light", closeAction: "tray", minimizeToTaskbar: false });
 		await settle();
 		expect(selected(nth(`${form} ms-dropdown`, 1))).toBe("Светлая");

@@ -3897,3 +3897,210 @@ fn a_session_without_a_hook_reports_its_end_to_the_window() {
     h.settle();
     assert!(h.ui.take().is_empty());
 }
+
+// =====================================================================================
+// The transfer of the sounds (`docs/roadmaps/10-folders.md`)
+// =====================================================================================
+
+/// Every sound of the library with its file, in no particular order.
+fn sound_paths(core: &Core) -> Vec<PathBuf> {
+    fn walk(node: &PlayableNode, paths: &mut Vec<PathBuf>) {
+        match node {
+            PlayableNode::Sound(sound) => paths.push(sound.path.clone()),
+            PlayableNode::Group(group) => {
+                for child in &group.children {
+                    walk(child, paths);
+                }
+            }
+        }
+    }
+    let mut paths = Vec::new();
+    for board in &core.soundboards {
+        for child in &board.children {
+            walk(child, &mut paths);
+        }
+    }
+    paths
+}
+
+/// The progress of a transfer, said into nothing: the tests have no window to read it.
+fn quiet_progress(_phase: crate::storage_transfer::TransferPhase, _completed: u64, _total: u64) {}
+
+/// The transfer of the sounds, as the command makes it: the plan from the folders, the copy,
+/// and the profile saved through the core in between. What the persist of the command asks
+/// of the core thread over a channel, the test asks of it the same way, on itself.
+fn transfer(h: &mut Harness, source: &Path, target: &Path, new_setting: Option<String>) {
+    let plan =
+        crate::storage_transfer::build_transfer_plan(source, target, h.storage.dir()).unwrap();
+    let source = source.to_path_buf();
+    let target = target.to_path_buf();
+    crate::storage_transfer::execute_transfer(plan, &mut quiet_progress, || {
+        h.run(move |core| core.commit_sounds_transfer(&source, &target, new_setting.clone()))
+            .map_err(|error| error.to_string())
+    })
+    .expect("the transfer goes through");
+    h.settle();
+}
+
+#[test]
+fn a_transfer_moves_the_sounds_and_the_paths_follow() {
+    let old = tempfile::tempdir().unwrap();
+    let new = tempfile::tempdir().unwrap();
+    // Two sounds inside the folder that moves, and one the user pointed at themselves.
+    let moved = files(old.path(), &["a", "b"]);
+    let kept = SoundData {
+        base: base("kept"),
+        path: PathBuf::from("C:/audio/kept.mp3"),
+    };
+    let mut h = Harness::with(vec![board(
+        "board",
+        vec![
+            PlayableNode::Sound(moved[0].clone()),
+            group(
+                "g",
+                GroupMode::Sequence,
+                vec![
+                    PlayableNode::Sound(moved[1].clone()),
+                    PlayableNode::Sound(kept),
+                ],
+            ),
+        ],
+    )]);
+    h.app
+        .edit_settings(|settings| settings.sounds_location = old.path().to_path_buf());
+
+    let target = new.path().join("Sounds");
+    let old_paths = sound_paths(&h.core);
+    transfer(
+        &mut h,
+        old.path(),
+        &target,
+        Some(target.to_string_lossy().into_owned()),
+    );
+
+    // The files moved, and the folder they were in went with them.
+    assert!(target.join("a.mp3").is_file());
+    assert!(target.join("b.mp3").is_file());
+    assert!(
+        !old.path().join("a.mp3").exists(),
+        "the source is cleaned out"
+    );
+    // The paths of the sounds inside the folder follow it; the one outside stays.
+    let new_paths = sound_paths(&h.core);
+    assert!(new_paths.contains(&target.join("a.mp3")));
+    assert!(new_paths.contains(&target.join("b.mp3")));
+    assert!(new_paths.contains(&PathBuf::from("C:/audio/kept.mp3")));
+    assert_eq!(new_paths.len(), old_paths.len(), "nothing is added or lost");
+    // What the core holds is what both files of the profile say.
+    let settings = h.storage.load_settings().unwrap();
+    assert_eq!(settings.sounds_location, target);
+    let saved = h.storage.load_soundboards().unwrap().soundboards;
+    assert!(saved.iter().any(|board| board.children.iter().any(
+        |child| matches!(child, PlayableNode::Sound(sound) if sound.path == target.join("a.mp3"))
+    )));
+}
+
+#[test]
+fn a_reset_moves_the_sounds_back_to_the_standard_folder() {
+    let custom = tempfile::tempdir().unwrap();
+    // The profile is where the harness keeps it; the sounds are somewhere else entirely.
+    let moved = files(custom.path(), &["a"]);
+    let mut h = Harness::with(vec![board(
+        "board",
+        vec![PlayableNode::Sound(moved[0].clone())],
+    )]);
+    h.app
+        .edit_settings(|settings| settings.sounds_location = custom.path().to_path_buf());
+
+    let standard = h.storage.default_sounds_dir().to_path_buf();
+    assert_ne!(
+        standard,
+        custom.path(),
+        "the standard folder is the profile's own"
+    );
+    transfer(&mut h, custom.path(), &standard, None);
+
+    assert!(standard.join("a.mp3").is_file());
+    assert_eq!(
+        sound_paths(&h.core),
+        vec![standard.join("a.mp3")],
+        "the paths follow the sounds home"
+    );
+    // The settings name no folder any more: the standard one is what an empty setting is.
+    let settings = h.storage.load_settings().unwrap();
+    assert!(settings.sounds_location.as_os_str().is_empty());
+}
+
+#[test]
+fn a_conflicting_target_refuses_and_touches_nothing() {
+    let old = tempfile::tempdir().unwrap();
+    let new = tempfile::tempdir().unwrap();
+    let moved = files(old.path(), &["a"]);
+    let h = Harness::with(vec![board(
+        "board",
+        vec![PlayableNode::Sound(moved[0].clone())],
+    )]);
+    h.app
+        .edit_settings(|settings| settings.sounds_location = old.path().to_path_buf());
+
+    let target = new.path().join("Sounds");
+    std::fs::create_dir_all(&target).unwrap();
+    std::fs::write(target.join("a.mp3"), b"theirs").unwrap();
+
+    let plan = crate::storage_transfer::build_transfer_plan(old.path(), &target, h.storage.dir());
+    assert!(
+        matches!(
+            plan,
+            Err(crate::storage_transfer::TransferError::ManualTransferRequired)
+        ),
+        "two filled folders are not merged by itself"
+    );
+    // Nothing moved, nothing renamed, nothing saved.
+    assert_eq!(std::fs::read(target.join("a.mp3")).unwrap(), b"theirs");
+    assert!(old.path().join("a.mp3").is_file());
+    assert_eq!(
+        sound_paths(&h.core),
+        vec![old.path().join("a.mp3")],
+        "the library is as it was"
+    );
+    // Nothing of the settings was touched: what the memory holds is what it held, and the
+    // plan was refused before anything was asked of the profile.
+    assert_eq!(h.core.settings().sounds_location, old.path());
+}
+
+#[test]
+fn a_refused_save_of_the_profile_rolls_the_transfer_back() {
+    let old = tempfile::tempdir().unwrap();
+    let new = tempfile::tempdir().unwrap();
+    let moved = files(old.path(), &["a"]);
+    let mut h = Harness::with(vec![board(
+        "board",
+        vec![PlayableNode::Sound(moved[0].clone())],
+    )]);
+    h.app
+        .edit_settings(|settings| settings.sounds_location = old.path().to_path_buf());
+    // The saving of the profile is blocked, as it is when the copy before the migration
+    // failed: the soundboards are saved first, and it is their save that refuses.
+    h.core.backup_blocked = true;
+
+    let target = new.path().join("Sounds");
+    let plan =
+        crate::storage_transfer::build_transfer_plan(old.path(), &target, h.storage.dir()).unwrap();
+    let source = old.path().to_path_buf();
+    let target_for_save = target.clone();
+    let error = crate::storage_transfer::execute_transfer(plan, &mut quiet_progress, || {
+        h.run(move |core| core.commit_sounds_transfer(&source, &target_for_save, None))
+            .map_err(|error| error.to_string())
+    })
+    .expect_err("the save is blocked, and the transfer says so");
+    h.settle();
+
+    // The copy is taken back: what was created is gone, what was there stays, and the
+    // library is where it started, ready to be asked again.
+    assert!(error.to_string().contains("backup"), "unexpected: {error}");
+    assert!(!target.exists(), "the copy went away with the refusal");
+    assert!(old.path().join("a.mp3").is_file());
+    assert_eq!(sound_paths(&h.core), vec![old.path().join("a.mp3")]);
+    // Nothing of the settings was touched either: what the memory held is what it holds.
+    assert_eq!(h.core.settings().sounds_location, old.path());
+}

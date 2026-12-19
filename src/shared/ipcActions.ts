@@ -1,5 +1,5 @@
 import { IAddSoundsResult, INameNode, IPlayableArgs, KeyRecordingSession, NonOptional, UpdaterState } from "./interfaces";
-import { GroupMode, AudioDeviceInfo, IBaseData, IGroupData, ISettingsData, ISoundData, ISoundboardData, IUnfinishedImport, OptionalSettings } from "./models/dataInterfaces";
+import { GroupMode, AudioDeviceInfo, IBaseData, IGroupData, ISettingsData, ISoundData, ISoundboardData, IUnfinishedImport, OptionalSettings, SoundsTransferPrepareInfo, SoundsTransferResult, StorageInfo } from "./models/dataInterfaces";
 import { ActionName } from "./quickActions";
 import type { UpdateInstallProgressDto, UpdateSettings, UpdateStatusDto } from "./updates";
 
@@ -123,6 +123,24 @@ class ConcreteActions {
 	/** Cancels the running installation while it is still downloading: `null` when nothing
 	 * cancellable is running anymore. */
 	updatesInstallCancel: (() => Promise<UpdateInstallProgressDto | null>) | null = null;
+
+	// The folders, and the transfer of the sounds between them
+	// (`docs/roadmaps/10-folders.md`).
+	/** Where the profile is, and where the sounds are in it: what the folders section of the
+	 * settings starts from. */
+	getStorageInfo: (() => Promise<StorageInfo>) | null = null;
+	/** Opens the folder of the profile in the file manager of the platform. */
+	openConfigFolder: (() => Promise<void>) | null = null;
+	/** Opens the folder the sounds are in now, in the file manager of the platform. */
+	openSoundsFolder: (() => Promise<void>) | null = null;
+	/** Scans the sounds and checks the target: what a transfer to the folder would move, where
+	 * to, and how much of it. `null` is the reset to the standard folder. Nothing is moved
+	 * yet, and nothing stops another preparation meanwhile. */
+	prepareSoundsTransfer: ((path: string | null) => Promise<SoundsTransferPrepareInfo>) | null = null;
+	/** Moves the sounds to the folder, or back to the standard one with `null`. The progress
+	 * arrives as `soundsTransferProgress` events under the operation id; the answer comes
+	 * once the copy is whole, the profile is saved, and the old folder is cleaned out. */
+	transferSounds: ((path: string | null, operationId: string) => Promise<SoundsTransferResult>) | null = null;
 }
 
 export type Actions = NonOptional<ConcreteActions>;

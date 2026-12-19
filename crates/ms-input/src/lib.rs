@@ -18,6 +18,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use ms_core::{
+    keys,
     models::{KeyRecordingSession, SettingsData},
     ports::{CoreError, EventSink, InputBackend},
 };
@@ -37,8 +38,9 @@ pub use handler::{HotkeyHandler, HotkeyTarget};
 /// and every change of it reaches the recording session — on the way down and on the way up
 /// alike, whatever the release setting says; an Escape that goes down under a session gives
 /// the session up; and when the event completes a combination, the hotkeys hear of it too,
-/// unless a session or a text field has the keys — `updateRecordingSessions` before
-/// `sendKeybindPressed`, as in the fork.
+/// unless a session has the keys, or a text field has the keys that type — a function key
+/// types nothing, and the combination it completes sets the hotkeys off whatever the field
+/// holds with it — `updateRecordingSessions` before `sendKeybindPressed`, as in the fork.
 fn dispatch_key(
     tracker: &Mutex<KeyTracker>,
     recorder: &KeyRecorder,
@@ -49,8 +51,9 @@ fn dispatch_key(
     // The tracker hears of every key all the same, so it never loses the keys held or the
     // modifiers; only what the combinations set off is held back.
     let recorder_active = recorder.is_active();
-    let suppressed = recorder_active || text_input_active.load(Ordering::Acquire);
-    let handled = hook::lock_tracker(tracker).handle_with_recording(key, suppressed);
+    let text_input_active = text_input_active.load(Ordering::Acquire);
+    let handled =
+        hook::lock_tracker(tracker).handle_with_recording(key, recorder_active, text_input_active);
     // Escape, as it goes down under a session, gives the session up: the key is what cancels
     // a recording with, and no part of one. Only a press does — the repeat of an Escape held
     // before the session changes nothing, and cancels nothing.
@@ -62,12 +65,22 @@ fn dispatch_key(
     let Some(combination) = handled.pressed else {
         return;
     };
-    // While a session records or a text field has the keys, they are not the hotkeys'. Nor is
-    // the release of a press that was theirs, once the recording or the typing has ended
-    // under it.
+    // While a session records, the keys are its own, function keys included. While a text
+    // field has the focus, its keys are the ones that type: a combination with a function
+    // key in it is the hotkeys', and one without is the field's. Nor is the release of a
+    // press that was theirs, once the recording or the typing has ended under it.
+    let has_f_key = combination.iter().any(|&code| keys::is_f_key(code));
+    let suppressed = recorder_active || (text_input_active && !has_f_key);
     if recorded || suppressed || handled.owned_by_recording {
+        log::debug!(
+            "hotkey combination {combination:?} suppressed: recorded={recorded} \
+             recorder_active={recorder_active} text_input_active={text_input_active} \
+             owned_by_recording={}",
+            handled.owned_by_recording
+        );
         return;
     }
+    log::debug!("hotkey combination {combination:?} dispatched");
     handler.handle_keybind_pressed(&combination);
 }
 
@@ -1013,6 +1026,168 @@ mod tests {
         parts.dispatch(key(0x20, true));
         parts.dispatch(key(0x20, false));
         assert!(parts.log.take().is_empty());
+    }
+
+    #[test]
+    fn a_text_field_keeps_the_keys_that_type_off_the_hotkeys() {
+        // A, Shift+A and Ctrl+C are the hotkeys of three quick actions; while a text field
+        // has the focus, none of them goes off, in either release setting.
+        for process_keys_on_release in [false, true] {
+            let mut settings = SettingsData {
+                process_keys_on_release,
+                ..SettingsData::default()
+            };
+            settings
+                .quick_action_keys
+                .insert(ActionName::StopSounds, vec![30]); // A
+            settings
+                .quick_action_keys
+                .insert(ActionName::PlayRandomSound, vec![42, 30]); // Shift+A
+            settings
+                .quick_action_keys
+                .insert(ActionName::ToggleSoundOverlap, vec![29, 46]); // Ctrl+C
+            let parts = Parts::start(&settings);
+            let how = format!("processKeysOnRelease = {process_keys_on_release}");
+
+            parts.set_text_input_active(true);
+            let cases: [(&[u32], &str); 3] = [
+                (&[b'A' as u32], "A"),
+                (&[0x10, b'A' as u32], "Shift+A"),
+                (&[0x11, b'C' as u32], "Ctrl+C"),
+            ];
+            for (keys, what) in cases {
+                for &vk in keys {
+                    parts.dispatch(key(vk, true)); // the keys go down
+                }
+                for &vk in keys {
+                    parts.dispatch(key(vk, false)); // and come up
+                }
+                assert!(
+                    parts.log.take().is_empty(),
+                    "{what} is the field's while it has the focus: {how}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_text_field_leaves_the_function_keys_to_the_hotkeys() {
+        // F6, F9 and Shift+F9 are the hotkeys of three quick actions; while a text field has
+        // the focus, they still go off — the field takes the keys that type only — in either
+        // release setting.
+        for process_keys_on_release in [false, true] {
+            let mut settings = SettingsData {
+                process_keys_on_release,
+                ..SettingsData::default()
+            };
+            settings
+                .quick_action_keys
+                .insert(ActionName::StopSounds, vec![64]); // F6
+            settings
+                .quick_action_keys
+                .insert(ActionName::PlayRandomSound, vec![67]); // F9
+            settings
+                .quick_action_keys
+                .insert(ActionName::ToggleSoundLooping, vec![42, 67]); // Shift+F9
+            let parts = Parts::start(&settings);
+            let how = format!("processKeysOnRelease = {process_keys_on_release}");
+
+            parts.set_text_input_active(true);
+
+            parts.dispatch(key(0x75, true)); // F6 goes down
+            parts.dispatch(key(0x75, false)); // and comes up
+            assert_eq!(parts.log.take(), ["action StopSounds"], "{how}");
+
+            parts.dispatch(key(0x78, true)); // F9 goes down
+            parts.dispatch(key(0x78, false)); // and comes up
+            assert_eq!(parts.log.take(), ["action PlayRandomSound"], "{how}");
+
+            // Shift held into the field, and F9 with it: the press is the hotkeys', not the
+            // field's, whatever key comes up first.
+            for f9_up_first in [true, false] {
+                parts.dispatch(key(0x10, true)); // Shift goes down
+                parts.dispatch(key(0x78, true)); // F9 goes down
+                let ups: [u32; 2] = if f9_up_first {
+                    [0x78, 0x10]
+                } else {
+                    [0x10, 0x78]
+                };
+                for vk in ups {
+                    parts.dispatch(key(vk, false));
+                }
+                assert_eq!(
+                    parts.log.take(),
+                    ["action ToggleSoundLooping"],
+                    "Shift+F9 with F9 up first = {f9_up_first}: {how}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_recording_session_takes_the_function_keys_too() {
+        // F6, F9 and Shift+F9 are the hotkeys of three quick actions; while a session
+        // records, they are its keys like any other's, and the hotkeys are back once it is
+        // over.
+        for process_keys_on_release in [false, true] {
+            let mut settings = SettingsData {
+                process_keys_on_release,
+                ..SettingsData::default()
+            };
+            settings
+                .quick_action_keys
+                .insert(ActionName::StopSounds, vec![64]); // F6
+            settings
+                .quick_action_keys
+                .insert(ActionName::PlayRandomSound, vec![67]); // F9
+            settings
+                .quick_action_keys
+                .insert(ActionName::ToggleSoundLooping, vec![42, 67]); // Shift+F9
+            let parts = Parts::start(&settings);
+            let how = format!("processKeysOnRelease = {process_keys_on_release}");
+
+            // F6 goes down under a session and comes back up, which ends it by itself.
+            parts.recorder.start();
+            parts.dispatch(key(0x75, true));
+            parts.dispatch(key(0x75, false));
+            assert_eq!(
+                parts.log.take(),
+                ["recorded [64]", "recorded [64] (done)"],
+                "{how}"
+            );
+
+            parts.recorder.start();
+            parts.dispatch(key(0x78, true));
+            parts.dispatch(key(0x78, false));
+            assert_eq!(
+                parts.log.take(),
+                ["recorded [67]", "recorded [67] (done)"],
+                "{how}"
+            );
+
+            // Shift+F9 goes down under a session: every part of the press is the session's,
+            // and nothing of it is a hotkey.
+            parts.recorder.start();
+            parts.dispatch(key(0x10, true)); // Shift goes down
+            parts.dispatch(key(0x78, true)); // F9 goes down
+            parts.dispatch(key(0x78, false));
+            parts.dispatch(key(0x10, false));
+            assert_eq!(
+                parts.log.take(),
+                [
+                    "recorded [42]",
+                    "recorded [42, 67]",
+                    "recorded [42, 67] (done)"
+                ],
+                "{how}"
+            );
+            assert!(!parts.recorder.is_active(), "{how}");
+
+            // The session is over: F9 is a hotkey again.
+            parts.dispatch(key(0x78, true));
+            parts.dispatch(key(0x78, false));
+            assert_eq!(parts.log.take(), ["action PlayRandomSound"], "{how}");
+        }
     }
 
     #[test]

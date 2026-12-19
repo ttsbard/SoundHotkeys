@@ -13,6 +13,7 @@ import type { Actions } from "../shared/ipcActions";
 import type { Events } from "../shared/ipcEvents";
 import type {
 	AudioDeviceInfo, IGroupData, ISettingsData, ISoundData, ISoundboardData, IUnfinishedImport,
+	SoundsTransferPrepareInfo, SoundsTransferResult, StorageInfo,
 } from "../shared/models/dataInterfaces";
 import type { UpdateInstallProgressDto, UpdateStatusDto } from "../shared/updates";
 import { describeCommandError } from "../ipc/commandError";
@@ -96,6 +97,11 @@ export const commandNames = {
 	updatesInstallStart: "updates_install_start",
 	updatesInstallCancel: "updates_install_cancel",
 	openRelease: "open_release",
+	getStorageInfo: "get_storage_info",
+	openConfigFolder: "open_config_folder",
+	openSoundsFolder: "open_sounds_folder",
+	prepareSoundsTransfer: "prepare_sounds_transfer",
+	transferSounds: "transfer_sounds",
 } as const satisfies Record<keyof CommandActions, string>;
 
 /** The commands that load the window. No element calls them, so they are not in `Actions`. */
@@ -113,7 +119,7 @@ export const backendEvents = [
 	"playablesAdded", "playableChanged", "playableRemoved", "soundsAddFailed", "groupProgressChanged",
 	"soundboardAdded", "soundboardChanged", "soundboardRemoved", "containerSorted",
 	"keyRecordingProgress", "currentSoundboardChanged", "flushRequested",
-	"updateStatusChanged", "updateInstallProgress",
+	"updateStatusChanged", "updateInstallProgress", "soundsTransferProgress",
 	"play", "stop", "playing", "notPlaying", "playError", "playbackEvent",
 ] as const satisfies readonly (keyof Events)[];
 
@@ -207,9 +213,15 @@ export function createCommandActions(invoke: Invoke): CommandActions {
 		// the command takes, and an absent one arrives as `None` on the Rust side.
 		updatesSetSchedule: change => call<UpdateStatusDto>(names.updatesSetSchedule, { ...change }),
 		updatesDismiss: version => call<UpdateStatusDto>(names.updatesDismiss, { version }),
-		updatesInstallStart: () => call<UpdateInstallProgressDto>(names.updatesInstallStart),
-		updatesInstallCancel: () => call<UpdateInstallProgressDto | null>(names.updatesInstallCancel),
+	updatesInstallStart: () => call<UpdateInstallProgressDto>(names.updatesInstallStart),
+	updatesInstallCancel: () => call<UpdateInstallProgressDto | null>(names.updatesInstallCancel),
 
-		openRelease: url => call<void>(names.openRelease, { url }),
-	};
+	openRelease: url => call<void>(names.openRelease, { url }),
+
+	getStorageInfo: () => call<StorageInfo>(names.getStorageInfo),
+	openConfigFolder: () => call<void>(names.openConfigFolder),
+	openSoundsFolder: () => call<void>(names.openSoundsFolder),
+	prepareSoundsTransfer: path => call<SoundsTransferPrepareInfo>(names.prepareSoundsTransfer, { path }),
+	transferSounds: (path, operationId) => call<SoundsTransferResult>(names.transferSounds, { path, operationId }),
+};
 }

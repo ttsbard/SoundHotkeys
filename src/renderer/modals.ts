@@ -11,6 +11,7 @@ import MultiSoundModal from "./modals/multiSoundModal";
 import NewsModal from "./modals/newsModal";
 import SoundboardModal from "./modals/soundboardModal";
 import SoundModal from "./modals/soundModal";
+import SoundsTransferModal from "./modals/soundsTransferModal";
 import UpdateInstallModal from "./modals/updateInstallModal";
 import { registerErrorModal } from "./util/errorModal";
 
@@ -26,6 +27,7 @@ export {
 	MultiSoundModal,
 	MovePlayableModal,
 	GroupModal,
+	SoundsTransferModal,
 	UpdateInstallModal,
 };
 
@@ -39,6 +41,7 @@ customElements.define("ms-hotkeyconflictmodal", HotkeyConflictModal);
 customElements.define("ms-soundboardmodal", SoundboardModal);
 customElements.define("ms-multisoundmodal", MultiSoundModal);
 customElements.define("ms-moveplayablemodal", MovePlayableModal);
+customElements.define("ms-soundstransfermodal", SoundsTransferModal);
 customElements.define("ms-updateinstallmodal", UpdateInstallModal);
 
 registerErrorModal((title, text) => {

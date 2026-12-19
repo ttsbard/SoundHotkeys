@@ -25,19 +25,25 @@
  * title bar do. Under the list of the × is what hiding in the tray means: the application goes
  * on in the background, and the way out is the menu of the tray, `Alt+F4` or the close of the
  * system.
+ *
+ * The folders are said in one section (`docs/roadmaps/10-folders.md`): where the profile is,
+ * and where the sounds are, each with the way to open it in the file manager. The sounds are
+ * moved to another folder — or back to the standard one — only through the dialog of the
+ * transfer that opens from «Change…» and «Reset»: the move is confirmed, said while it goes
+ * on, and the paths of the cards follow the files.
  */
 
 import { bindLanguage, getLocale, plural, t, tDom, type LanguageInfo, type Locale, type MessageKey } from "../i18n";
 import { Event, ExposedEvent } from "../shared/events";
 import { KeysRecordedArgs } from "../shared/interfaces";
-import type { AudioDeviceInfo, CloseAction, ISettingsData, Theme } from "../shared/models/dataInterfaces";
+import type { AudioDeviceInfo, CloseAction, ISettingsData, StorageInfo, Theme } from "../shared/models/dataInterfaces";
 import { themes } from "../shared/models/dataInterfaces";
 import { actionHotkeyMessageKeys, actionKeys, actionNames, type ActionName } from "../shared/quickActions";
 import { UPDATES_MAX_INTERVAL_DAYS, UPDATES_MIN_INTERVAL_DAYS, type UpdateSettings } from "../shared/updates";
-import { Dropdown, FileSelector, KeyRecorder, Slider, Toggler } from "./elements";
+import { Dropdown, KeyRecorder, Slider, Toggler } from "./elements";
 import { DropDownItem as DropdownItem } from "./elements/dropdown";
-import { HotkeyConflictModal, MessageModal, Modal } from "./modals";
-import { presentCommandError } from "../ipc/commandError";
+import { HotkeyConflictModal, MessageModal, Modal, SoundsTransferModal } from "./modals";
+import { presentCommandError, describeCommandError } from "../ipc/commandError";
 import { DEFAULT_DEVICE_ID, NO_DEVICE_ID, loadDeviceDropdowns, selectDevice, selectDevices } from "./util/devices";
 import { applyReassignments, findHotkeyConflicts, HotkeyOwner } from "./util/hotkeyConflicts";
 import { sameKeys, SettingsField, SettingsChange, SettingsQueue, SettingsRefusal } from "./util/settingsQueue";
@@ -86,7 +92,12 @@ export default class SettingsForm extends HTMLElement {
 	private minimizeDropdown!: Dropdown;
 	private closeDropdown!: Dropdown;
 	private processKeysOnReleaseToggler!: Toggler;
-	private soundsLocationElement!: FileSelector;
+	/** The paths of the folders, and the reset that is only on while the sounds are somewhere
+	 * but the standard folder (`docs/roadmaps/10-folders.md`). */
+	private configDirElement!: HTMLSpanElement;
+	private soundsDirElement!: HTMLSpanElement;
+	private resetSoundsButton!: HTMLButtonElement;
+	private storageInfo: StorageInfo | null = null;
 	private zoomElement!: Slider;
 	private zoomHintElement!: HTMLParagraphElement;
 	/** The switches and the interval of the update checks (`docs/roadmaps/09-updates.md`). */
@@ -121,10 +132,6 @@ export default class SettingsForm extends HTMLElement {
 	private loadedSettings!: ISettingsData;
 	/** The languages the backend offers, as the form was opened with them. */
 	private languages: readonly LanguageInfo[] = [];
-	/** The text the location field shows for what is saved there: an empty setting shows the
-	 * default location. A field that still shows it was not edited — the default is not written
-	 * in place of the empty value. */
-	private locationText = "";
 	/** True while a dialog of the form's own is open: the form must not react to Escape, so
 	 * the first one answers the dialog alone. */
 	private saying = false;
@@ -224,7 +231,7 @@ export default class SettingsForm extends HTMLElement {
 		this.startMinimizedToggler.isOn = this.shown("startMinimizedToTray");
 		this.startMinimizedToggler.disabled = !this.shown("startOnWindowsLogin");
 		this.processKeysOnReleaseToggler.isOn = this.shown("processKeysOnRelease");
-		this.fillLocation(this.shown("soundsLocation"));
+		void this.refreshFolders();
 		this.fillUpdatesInterval();
 		this.showUpdates(this.shown("updates"));
 
@@ -327,10 +334,35 @@ export default class SettingsForm extends HTMLElement {
 		this.processKeysOnReleaseToggler = this.createToggler("settings.processKeysOnRelease");
 		behaviorSection.append(this.processKeysOnReleaseToggler);
 
-		// Files
-		const fileSection = this.createSection(body, "settings.soundsLocation");
-		this.soundsLocationElement = new FileSelector("", "folder");
-		fileSection.append(this.soundsLocationElement);
+		// Folders. A row per folder: its path, and the ways to open it — the sounds are moved
+		// only through the dialog the other two buttons of their row open
+		// (`docs/roadmaps/10-folders.md`).
+		const foldersSection = this.createSection(body, "settings.folders");
+		this.addLabel(foldersSection, "settings.folders.configDir");
+		const configRow = document.createElement("div");
+		configRow.classList.add("settings-folder");
+		this.configDirElement = document.createElement("span");
+		this.configDirElement.classList.add("settings-folder-path");
+		const configButtons = document.createElement("div");
+		configButtons.classList.add("settings-folder-buttons");
+		configButtons.append(this.folderButton("settings.folders.open", () => { void this.runFolderAction(window.actions.openConfigFolder()); }));
+		configRow.append(this.configDirElement, configButtons);
+		foldersSection.append(configRow);
+
+		this.addLabel(foldersSection, "settings.folders.soundsDir");
+		const soundsRow = document.createElement("div");
+		soundsRow.classList.add("settings-folder");
+		this.soundsDirElement = document.createElement("span");
+		this.soundsDirElement.classList.add("settings-folder-path");
+		const soundsButtons = document.createElement("div");
+		soundsButtons.classList.add("settings-folder-buttons");
+		soundsButtons.append(
+			this.folderButton("settings.folders.open", () => { void this.runFolderAction(window.actions.openSoundsFolder()); }),
+			this.folderButton("settings.folders.change", () => { void this.changeSoundsFolder(); }),
+			this.resetSoundsButton = this.folderButton("settings.folders.reset", () => { this.openSoundsTransfer(null); }),
+		);
+		soundsRow.append(this.soundsDirElement, soundsButtons);
+		foldersSection.append(soundsRow);
 
 		// Zoom
 		const zoomSection = this.createSection(body, "settings.zoom");
@@ -419,10 +451,6 @@ export default class SettingsForm extends HTMLElement {
 			this.save({ pttKeys: keys });
 		});
 		this.pttRecorder.onClear.addHandler(() => { this.save({ pttKeys: [] }); });
-
-		// The location is taken in when its editing is over: let go of, entered, or picked in
-		// a dialog of the system.
-		this.soundsLocationElement.onValueChanged.addHandler(() => { void this.commitLocation(); });
 
 		// The zoom is the webview's own: it changes as the slider is let go. `handleZoomFactorChanged`
 		// saves what it became, from the slider or from the shortcuts alike.
@@ -596,46 +624,68 @@ export default class SettingsForm extends HTMLElement {
 		this.languageElement.selectItemWithValue(saved);
 	}
 
-	/** The location as the field shows it for what is saved there: an empty setting shows the
-	 * default location, where imported sounds go. */
-	private fillLocation(location: string): void {
-		this.locationText = location;
-		this.soundsLocationElement.value = location;
-		if (!location) void this.showDefaultLocation();
+	//#region The folders
+
+	/** A button of a folder row, said in the language of the interface and said again when it
+	 * changes. */
+	private folderButton(key: MessageKey, onclick: () => void): HTMLButtonElement {
+		const button = document.createElement("button");
+		button.type = "button";
+		button.addEventListener("click", onclick);
+		this.labels.push({ element: button, key });
+		return button;
 	}
 
-	/** The location an empty setting stands for. */
-	private async showDefaultLocation(): Promise<void> {
-		const location = await window.actions.getDefaultMovePath();
-		// The form may have been filled again, or filled in by the user, meanwhile.
-		if (this.isOpen && this.locationText === "" && this.soundsLocationElement.value === "") {
-			this.locationText = location;
-			this.soundsLocationElement.value = location;
-		}
-	}
-
-	/** Takes the location in as the editing of it is over — the field let go of, the path
-	 * entered, a folder picked, or the form left: checked, and saved when it is a location and
-	 * not the one saved. What is not a location goes back to what is saved, and is said. */
-	private async commitLocation(): Promise<void> {
-		// What the field shows, a path still being typed included.
-		const typed = this.soundsLocationElement.text;
-		// Not edited since the field was filled: the default location an empty setting shows
-		// is not written in place of the empty value.
-		if (typed === this.locationText) return;
-		const location = await window.actions.parsePath(typed);
-		// Gone on typing meanwhile, or filled again: what came back is of an edit that is over.
-		if (this.soundsLocationElement.text !== typed) return;
-		if (location === null) {
-			this.fillLocation(this.shown("soundsLocation"));
-			this.soundsLocationElement.warn();
-			void this.say(t("settings.soundsLocation.invalid"));
+	/** The folders as they are now: their paths, and whether the sounds are somewhere but the
+	 * standard folder — what the reset is about. Asked for when the form opens, when the
+	 * sounds moved somewhere else, and when the dialog of the transfer went away. */
+	private async refreshFolders(): Promise<void> {
+		let info: StorageInfo;
+		try {
+			info = await window.actions.getStorageInfo();
+		} catch (error) {
+			// The paths are said in the log, not in a dialog: the section shows what it has,
+			// and the actions it opens say what went wrong when they are used.
+			console.warn(describeCommandError(error));
 			return;
 		}
-		// Shown as the path it is saved as from now on: a refusal puts the saved one back.
-		this.locationText = location;
-		this.soundsLocationElement.value = location;
-		this.save({ soundsLocation: location });
+		this.storageInfo = info;
+		this.configDirElement.textContent = info.configDir;
+		this.soundsDirElement.textContent = info.soundsDir;
+		this.resetSoundsButton.disabled = info.isDefaultSoundsDir;
+	}
+
+	/** An action of the folders that asks the system — the file manager, the folder dialog —
+	 * and whose refusal is said. What the action answers comes back; a refusal comes back as
+	 * `undefined`, said about already. */
+	private async runFolderAction<T>(action: Promise<T>): Promise<T | undefined> {
+		try {
+			return await action;
+		} catch (error) {
+			void this.say(presentCommandError(error, t("errors.storage.transferFailed")));
+			return undefined;
+		}
+	}
+
+	/** «Change…»: a folder picked in the dialog of the system is where the sounds would go —
+	 * the dialog of the transfer takes it from here. Nothing picked leaves everything as it
+	 * was. */
+	private async changeSoundsFolder(): Promise<void> {
+		const picked = await this.runFolderAction(window.actions.browseFolder());
+		if (!picked || !this.isOpen) return;
+		this.openSoundsTransfer(picked);
+	}
+
+	/** The dialog of the transfer, for the folder picked, or for the standard one on a reset.
+	 * While it is up, the form does not answer Escape: the first one answers the dialog alone.
+	 * Gone, the folders are asked for again: the move may have said them otherwise. */
+	private openSoundsTransfer(target: string | null): void {
+		this.saying = true;
+		const dialog = new SoundsTransferModal(target);
+		void dialog.open().finally(() => {
+			this.saying = false;
+			void this.refreshFolders();
+		});
 	}
 
 	private async loadZoom(): Promise<void> {
@@ -670,14 +720,12 @@ export default class SettingsForm extends HTMLElement {
 
 	//#region Leaving
 
-	/** Puts the form away. Nothing is undone: what changed here is saved, or on its way. The
-	 * location being edited is taken in as a field let go of is. */
+	/** Puts the form away. Nothing is undone: what changed here is saved, or on its way. */
 	public close(): void {
 		if (!this.isOpen) return;
 		this.openGeneration++;
 		this.isOpen = false;
 		this.stopRecording();
-		void this.commitLocation();
 		this._closed.raise();
 	}
 
@@ -720,7 +768,9 @@ export default class SettingsForm extends HTMLElement {
 		}
 		if (free("startMinimizedToTray")) this.startMinimizedToggler.isOn = after.startMinimizedToTray;
 		if (free("processKeysOnRelease")) this.processKeysOnReleaseToggler.isOn = after.processKeysOnRelease;
-		if (free("soundsLocation")) this.fillLocation(after.soundsLocation);
+		// The folder the sounds are in is no field of the form: what the transfer said of it
+		// is asked for again, for the paths and the reset to say what is now.
+		if (before.soundsLocation !== after.soundsLocation) void this.refreshFolders();
 		if (free("pttKeys")) this.pttRecorder.keys = after.pttKeys;
 		if (free("updates")) this.showUpdates(after.updates);
 		for (const name of actionNames) {
@@ -742,10 +792,6 @@ export default class SettingsForm extends HTMLElement {
 	/** Puts the field back to what is saved, when it still shows the value the refused write carried. */
 	private restore(field: SettingsField, refused: unknown): void {
 		const saved = this.loadedSettings[field];
-		if (field === "soundsLocation") {
-			if (this.soundsLocationElement.text === this.locationText) this.fillLocation(this.loadedSettings.soundsLocation);
-			return;
-		}
 		const shown = this.heldByControls()[field];
 		if (differs(shown, refused)) return;
 		this.show(field, saved);
@@ -768,7 +814,6 @@ export default class SettingsForm extends HTMLElement {
 			startOnWindowsLogin: this.startLoginToggler.isOn,
 			startMinimizedToTray: this.startMinimizedToggler.isOn,
 			processKeysOnRelease: this.processKeysOnReleaseToggler.isOn,
-			soundsLocation: this.locationText,
 			zoomFactor: this.zoomElement.value,
 			updates: {
 				startupCheckEnabled: this.updatesStartupToggler.isOn,
@@ -804,7 +849,6 @@ export default class SettingsForm extends HTMLElement {
 			// The zoom is the webview's own scale: it goes back the way it changed, and the
 			// telling of it brings the slider in line.
 			case "zoomFactor": window.actions.zoomSet(this.loadedSettings.zoomFactor ?? defaultZoom); break;
-			case "soundsLocation": this.fillLocation(value as string); break;
 			case "updates": this.showUpdates(value as UpdateSettings); break;
 		}
 	}
@@ -819,11 +863,11 @@ export default class SettingsForm extends HTMLElement {
 		}
 	}
 
-	/** The window is about to go away: the location being edited is taken in, everything not
-	 * saved yet is written, and the shell is answered under the number it asked with. */
+	/** The window is about to go away: everything not saved yet is written, and the shell is
+	 * answered under the number it asked with. */
 	private handleFlushRequested = (request: number): void => {
 		const answered = (): void => window.actions.flushCompleted(request);
-		void this.commitLocation().then(() => this.writer.flush()).then(answered, answered);
+		void this.writer.flush().then(answered, answered);
 	};
 
 	//#endregion

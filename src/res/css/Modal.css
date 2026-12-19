@@ -230,3 +230,94 @@
 .about-hidden {
     display: none;
 }
+
+/* The transfer of the sounds to another folder (`docs/roadmaps/10-folders.md`). Every color
+   is a variable of the theme, so the dialog reads the same in the dark and in the light. */
+.sounds-transfer-body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.sounds-transfer-body>[hidden] {
+    display: none;
+}
+
+.sounds-transfer-line {
+    margin: 0;
+    font-size: 12px;
+    color: var(--color-white);
+    line-height: 1.6;
+}
+
+.sounds-transfer-path {
+    margin: 0;
+    font-size: 12px;
+    color: var(--color-grayL);
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+
+.sounds-transfer-size {
+    margin-top: 4px;
+    font-weight: bold;
+}
+
+.sounds-transfer-progress {
+    height: 8px;
+    border-radius: 999px;
+    background-color: var(--color-darkL);
+    overflow: hidden;
+}
+
+.sounds-transfer-bar {
+    height: 100%;
+    width: 0;
+    border-radius: 999px;
+    background-color: var(--color-green);
+    transition: width 0.15s ease;
+}
+
+.sounds-transfer-bar.indeterminate {
+    width: 40%;
+    animation: sounds-transfer-indeterminate 1.2s ease-in-out infinite;
+}
+
+@keyframes sounds-transfer-indeterminate {
+    0% {
+        transform: translateX(-100%);
+    }
+    100% {
+        transform: translateX(350%);
+    }
+}
+
+.sounds-transfer-phase {
+    margin: 0;
+    font-size: 13px;
+}
+
+.sounds-transfer-stats {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 4px 12px;
+    font-size: 12px;
+    color: var(--color-grayL);
+}
+
+.sounds-transfer-wait {
+    margin: 0;
+    font-size: 12px;
+    color: var(--color-grayL);
+}
+
+.sounds-transfer-error {
+    padding: 10px 12px;
+    border-left: 3px solid var(--color-red-lightL);
+    background-color: var(--color-red);
+    color: var(--color-white);
+    font-size: 12px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}

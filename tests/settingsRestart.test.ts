@@ -68,8 +68,13 @@ describe("a window made again", () => {
 		expect(selected(nth(`${form} ms-dropdown`, 4))).toBe("На панель задач");
 		expect(selected(nth(`${form} ms-dropdown`, 5))).toBe("Скрыть в трей");
 		expect(all(`${form} ms-keyrecorder`).map(keysOf)).toEqual([["F1"], [], [], [], [], ["Ctrl", "V"]]);
-		// An empty location shows the default one, where sounds go: shown, not written.
-		expect(one<HTMLInputElement>(`${form} ms-fileselector input`).value).toBe(app.defaultMovePath);
+		// The sounds are in the standard folder: it is said as the default one is, and the
+		// reset is off, for there is nothing to reset. Shown, not written.
+		expect(all(`${form} .settings-folder-path`).map(path => path.textContent))
+			.toEqual([app.configDir, app.defaultMovePath]);
+		const soundsButtons = all<HTMLButtonElement>(`${form} .settings-folder button`).at(-1)!;
+		expect(soundsButtons.textContent).toBe("Сбросить");
+		expect(soundsButtons.disabled).toBe(true);
 		expect(app.callsTo("saveSettings")).toHaveLength(0);
 
 		click(one(`${form} .settings-back`));

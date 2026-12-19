@@ -165,17 +165,37 @@ impl HotkeyHandler {
     /// of the fork. Each step reads the settings as the step before left them, so a
     /// `toggleKeybinds` is seen by the soundboards and the sounds that follow it.
     pub fn handle_keybind_pressed(&self, pressed: &[u32]) {
+        let mut ran = false;
         // `processActions`.
         for action in self.quick_actions(pressed) {
+            log::debug!("hotkey {pressed:?} runs the quick action {action:?}");
+            ran = true;
             self.target.run_quick_action(action);
         }
         // `processSoundboards`.
         if let Some(uuid) = self.soundboard_to_switch(pressed) {
+            log::debug!("hotkey {pressed:?} switches to soundboard {uuid}");
+            ran = true;
             self.target.set_current_soundboard(&uuid);
         }
         // `processSounds`.
-        for uuid in self.sounds_to_play(pressed) {
+        let sounds = self.sounds_to_play(pressed);
+        if !sounds.is_empty() {
+            log::debug!("hotkey {pressed:?} plays {sounds:?}");
+            ran = true;
+        }
+        for uuid in sounds {
             self.target.play(&uuid);
+        }
+        if !ran {
+            let keybinds_on = self
+                .lock()
+                .settings
+                .action_is_on(ActionName::ToggleKeybinds);
+            log::debug!(
+                "hotkey {pressed:?} matches no quick action, soundboard or sound (keybinds {})",
+                if keybinds_on { "on" } else { "off" }
+            );
         }
     }
 

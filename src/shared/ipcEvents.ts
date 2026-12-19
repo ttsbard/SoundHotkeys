@@ -8,7 +8,7 @@ import {
 	SoundboardAddedArgs,
 	WindowState
 } from "./interfaces";
-import { IBaseData, IGroupProgressView, ISettingsData, ISoundboardData, PlaybackEvent, UuidHierarchyData } from "./models/dataInterfaces";
+import { IBaseData, IGroupProgressView, ISettingsData, ISoundboardData, PlaybackEvent, SoundsTransferProgressDto, UuidHierarchyData } from "./models/dataInterfaces";
 import type { UpdateInstallProgressDto, UpdateStatusDto } from "./updates";
 
 /** The events the backend sends to the UI. Every member is an event name of `AppEvent` in
@@ -44,6 +44,12 @@ class ConcreteEvents {
 	updateStatusChanged: ExposedEvent<UpdateStatusDto> | null = null;
 	/** The progress of the installation: its stage, and where the download is. */
 	updateInstallProgress: ExposedEvent<UpdateInstallProgressDto> | null = null;
+
+	// The transfer of the sounds to another folder (`docs/roadmaps/10-folders.md`). Emitted
+	// straight from the Tauri handle, not through the channel of the core.
+	/** The progress of a transfer: its phase, and where the copying is. The attempts are told
+	 * apart by their operation id. */
+	soundsTransferProgress: ExposedEvent<SoundsTransferProgressDto> | null = null;
 
 	// Audio
 	/** The copies of a launch, with their instance ids. The audio is played by the backend:

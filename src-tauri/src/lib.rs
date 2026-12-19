@@ -28,6 +28,7 @@ mod shutdown;
 #[cfg(windows)]
 mod single_instance;
 mod state;
+mod storage_transfer;
 mod tray;
 mod tree;
 mod updates;

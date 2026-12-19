@@ -87,6 +87,16 @@ pub mod command {
     pub const UPDATES_INSTALL_CANCEL: &str = "updates_install_cancel";
     /// The page of a release, in the browser.
     pub const OPEN_RELEASE: &str = "open_release";
+    /// Where the profile is, and where the sounds are in it.
+    pub const GET_STORAGE_INFO: &str = "get_storage_info";
+    /// The folder of the profile, in the file manager.
+    pub const OPEN_CONFIG_FOLDER: &str = "open_config_folder";
+    /// The folder the sounds are in, in the file manager.
+    pub const OPEN_SOUNDS_FOLDER: &str = "open_sounds_folder";
+    /// What a transfer of the sounds would move, where to, and how much of it.
+    pub const PREPARE_SOUNDS_TRANSFER: &str = "prepare_sounds_transfer";
+    /// The sounds moved, with the progress said as it goes.
+    pub const TRANSFER_SOUNDS: &str = "transfer_sounds";
 }
 
 /// The commands that load the window. No element calls them, so they are not in `Actions`
@@ -164,6 +174,11 @@ pub const COMMANDS: &[&str] = &[
     command::UPDATES_INSTALL_START,
     command::UPDATES_INSTALL_CANCEL,
     command::OPEN_RELEASE,
+    command::GET_STORAGE_INFO,
+    command::OPEN_CONFIG_FOLDER,
+    command::OPEN_SOUNDS_FOLDER,
+    command::PREPARE_SOUNDS_TRANSFER,
+    command::TRANSFER_SOUNDS,
     bootstrap::GET_INITIAL_CONTENT,
     bootstrap::GET_LOCALIZATION,
 ];
@@ -172,9 +187,10 @@ pub const COMMANDS: &[&str] = &[
 /// events of the window itself (`windowStateChanged`, `windowFocusChanged`,
 /// `zoomFactorChanged`) are raised by its transport from the Tauri window API, and are not
 /// here. `flushRequested` is the one the backend sends the window directly, from the thread of
-/// the event loop, and not through the channel of the core. The two events of the updates
-/// (`updateStatusChanged`, `updateInstallProgress`) are emitted directly from the Tauri
-/// handle, not through the channel of the core.
+/// the event loop, and not through the channel of the core. The events emitted straight from
+/// the Tauri handle, not through the channel of the core, are the three of the updates
+/// (`updateStatusChanged`, `updateInstallProgress`) and the one of the transfer of the sounds
+/// (`soundsTransferProgress`).
 pub const BACKEND_EVENTS: &[&str] = &[
     "keybindsStateChanged",
     "overlapSoundsStateChanged",
@@ -194,6 +210,7 @@ pub const BACKEND_EVENTS: &[&str] = &[
     "flushRequested",
     "updateStatusChanged",
     "updateInstallProgress",
+    "soundsTransferProgress",
     "play",
     "stop",
     "playing",
@@ -212,6 +229,12 @@ pub mod error_code {
     pub const LIBRARY_SAVE_FAILED: &str = "library.saveFailed";
     pub const SETTINGS_SAVE_FAILED: &str = "settings.saveFailed";
     pub const SOUNDS_ADD_FAILED: &str = "sounds.addFailed";
+    /// The sounds could not be moved to the folder they were asked for; nothing was lost,
+    /// and asking again may work.
+    pub const STORAGE_TRANSFER_FAILED: &str = "storage.transferFailed";
+    /// The folder the sounds were to move into already holds sounds of its own: nothing is
+    /// merged by itself.
+    pub const STORAGE_MANUAL_TRANSFER: &str = "storage.manualTransferRequired";
 }
 
 /// What a command that fails rejects with: `{ code, message, retryable }`, the envelope the
@@ -326,6 +349,7 @@ mod tests {
             include_str!("commands/input.rs"),
             include_str!("commands/library.rs"),
             include_str!("commands/settings.rs"),
+            include_str!("commands/storage.rs"),
             include_str!("commands/updates.rs"),
         ];
         for name in COMMANDS {
@@ -404,6 +428,8 @@ mod tests {
             super::error_code::LIBRARY_SAVE_FAILED,
             super::error_code::SETTINGS_SAVE_FAILED,
             super::error_code::SOUNDS_ADD_FAILED,
+            super::error_code::STORAGE_TRANSFER_FAILED,
+            super::error_code::STORAGE_MANUAL_TRANSFER,
         ] {
             let key = format!("errors.{code}");
             assert!(english["messages"][&key].is_string(), "{key} in en.json");

@@ -91,6 +91,19 @@ pub fn key_name(code: u32) -> &'static str {
     by_code(code).map_or("?", |key| key.name)
 }
 
+/// Whether the virtual-key code is one of the function keys F1–F24 (`0x70..=0x87`, one run in
+/// `WinUser.h`). A function key types nothing, so a text field of the window takes no more
+/// claim on it than the hotkeys do: while a field has the focus, it and its combinations
+/// still set the hotkeys off.
+pub fn is_f_key_vk(vk: u32) -> bool {
+    (VK_F1..=VK_F24).contains(&vk)
+}
+
+/// [`is_f_key_vk`] for a saved keycode; a keycode that is not a key is no function key.
+pub fn is_f_key(code: u32) -> bool {
+    by_code(code).is_some_and(|key| is_f_key_vk(key.vk))
+}
+
 /// Win32 virtual-key codes (`WinUser.h`) of the keys in the table. `VK_A` to `VK_Z` and `VK_0`
 /// to `VK_9` are the character codes themselves.
 pub mod vk {
@@ -572,6 +585,27 @@ mod tests {
         (57424, "Numpad Down"),
         (57421, "Numpad Right"),
     ];
+
+    #[test]
+    fn the_function_keys_are_f1_through_f24_and_nothing_else() {
+        // The virtual-key codes of F1–F24 are one run, and the table has a keycode for
+        // every one of them.
+        for vk in VK_F1..=VK_F24 {
+            assert!(is_f_key_vk(vk), "VK {vk:#04X}");
+            assert!(
+                is_f_key(by_vk(vk, false).unwrap().code),
+                "VK {vk:#04X} has no keycode"
+            );
+        }
+        // Nothing beside them is: the keys of the rows above and below, a letter, a numpad
+        // key, and a keycode that is not a key.
+        for vk in [VK_SNAPSHOT, VK_NUMLOCK, VK_SCROLL, b'A' as u32, VK_F24 + 1] {
+            assert!(!is_f_key_vk(vk), "VK {vk:#04X}");
+        }
+        for code in [1, 30, 55, 69, 70, 0] {
+            assert!(!is_f_key(code), "code {code}");
+        }
+    }
 
     #[test]
     fn every_key_of_keys_ts_is_in_the_table_under_its_name() {

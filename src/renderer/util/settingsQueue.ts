@@ -22,7 +22,9 @@ import { Event, type ExposedEvent } from "../../shared/events";
 import type { ISettingsData, OptionalSettings } from "../../shared/models/dataInterfaces";
 import { actionKeys, actionNames, type ActionName } from "../../shared/quickActions";
 
-/** The fields of the settings the settings form writes, by name. */
+/** The fields of the settings the settings form writes, by name. The folder the sounds are in
+ * is not among them: it is changed only by the transfer of the sounds
+ * (`docs/roadmaps/10-folders.md`), and the form only follows what that says of it. */
 export type SettingsField =
 	| "locale"
 	| "theme"
@@ -36,7 +38,6 @@ export type SettingsField =
 	| "startOnWindowsLogin"
 	| "startMinimizedToTray"
 	| "processKeysOnRelease"
-	| "soundsLocation"
 	| "zoomFactor"
 	| "updates";
 

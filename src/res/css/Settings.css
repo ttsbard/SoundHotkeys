@@ -161,4 +161,55 @@ ms-settings .settings-notice button {
 	text-transform: uppercase;
 }
 
+/* The folders (`docs/roadmaps/10-folders.md`): a path said with the ways to open it, and —
+   for the sounds — to move them somewhere else. A long path breaks anywhere rather than push
+   its buttons out of the row. */
+ms-settings .settings-folder {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+ms-settings .settings-folder-path {
+	flex: 1 1 auto;
+	min-width: 0;
+	font-size: 12px;
+	line-height: 1.4;
+	color: var(--color-white);
+	overflow-wrap: anywhere;
+}
+
+ms-settings .settings-folder-buttons {
+	flex: 0 0 auto;
+	display: flex;
+	gap: 4px;
+}
+
+ms-settings .settings-folder-buttons button {
+	border: none;
+	background: none;
+	padding: 6px 10px;
+	color: var(--color-white);
+	font-family: Roboto;
+	font-size: 12px;
+	cursor: pointer;
+	transition: background-color 0.1s;
+}
+
+ms-settings .settings-folder-buttons button:hover:not(:disabled) {
+	background-color: var(--color-light);
+}
+
+ms-settings .settings-folder-buttons button:focus-visible {
+	outline: 2px solid var(--color-link);
+	outline-offset: -2px;
+}
+
+/* The reset is only on while the sounds are somewhere but the standard folder: what is there
+   already is said as what it is. */
+ms-settings .settings-folder-buttons button:disabled {
+	color: var(--color-gray);
+	cursor: default;
+}
+
 /* #endregion */

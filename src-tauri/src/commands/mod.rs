@@ -73,6 +73,11 @@ macro_rules! all_commands {
             $crate::commands::settings::save_settings,
             $crate::commands::settings::set_main_device,
             $crate::commands::settings::set_secondary_device,
+            $crate::commands::storage::get_storage_info,
+            $crate::commands::storage::open_config_folder,
+            $crate::commands::storage::open_sounds_folder,
+            $crate::commands::storage::prepare_sounds_transfer,
+            $crate::commands::storage::transfer_sounds,
             $crate::commands::updates::updates_get_status,
             $crate::commands::updates::updates_check_now,
             $crate::commands::updates::updates_set_schedule,
@@ -91,6 +96,7 @@ pub mod dialogs;
 pub mod input;
 pub mod library;
 pub mod settings;
+pub mod storage;
 pub mod updates;
 
 use std::sync::Arc;

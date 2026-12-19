@@ -67,6 +67,12 @@ impl RawKey {
     pub(super) fn is_escape(self) -> bool {
         self.vk == keys::vk::VK_ESCAPE
     }
+
+    /// One of the function keys F1–F24, which a text field takes no more claim on than the
+    /// hotkeys do: it types nothing.
+    pub(super) fn is_f_key(self) -> bool {
+        keys::is_f_key_vk(self.vk)
+    }
 }
 
 // =====================================================================================
@@ -109,7 +115,8 @@ pub(crate) struct KeyTracker {
     process_keys_on_release: bool,
     /// Whether a key went down while the keys were taken — a recording session ran, or text
     /// input was active. On release, such a press is no hotkey when it comes up after the
-    /// recording, the typing or both have ended.
+    /// recording, the typing or both have ended. A function key pressed into a text field is
+    /// the hotkeys' again, so that Shift+F9 out of a field is Shift+F9 of the hotkeys.
     press_owned_by_recording: bool,
     /// Checks whether a tracked keycode is still pressed in the OS, to prune keys whose `KEYUP`
     /// was missed (e.g. due to UIPI or focus changes).
@@ -153,16 +160,21 @@ impl KeyTracker {
     /// one, or a key the fork has no code for.
     #[cfg(test)]
     pub(super) fn handle(&mut self, key: RawKey) -> Option<Vec<u32>> {
-        self.handle_with_recording(key, false).pressed
+        self.handle_with_recording(key, false, false).pressed
     }
 
-    /// [`Self::handle`] with the recording: `suppressed` says whether the keys are taken as the
-    /// key arrives — a recording session runs, or text input is active. What comes back is
-    /// everything the dispatcher makes of the event: the combination it completes for the
-    /// hotkeys, whether the press belonged to them so that its release is no hotkey once they
-    /// have let go, and what a recording session hears of the event — whether it changed the
-    /// keys that are down, and what is down after it.
-    pub(super) fn handle_with_recording(&mut self, key: RawKey, suppressed: bool) -> HandledKey {
+    /// [`Self::handle`] with the recording: `recorder_active` says whether a recording
+    /// session runs as the key arrives, and `text_input_active` whether a text field of the
+    /// window has the focus. What comes back is everything the dispatcher makes of the event:
+    /// the combination it completes for the hotkeys, whether the press belonged to them so
+    /// that its release is no hotkey once they have let go, and what a recording session hears
+    /// of the event — whether it changed the keys that are down, and what is down after it.
+    pub(super) fn handle_with_recording(
+        &mut self,
+        key: RawKey,
+        recorder_active: bool,
+        text_input_active: bool,
+    ) -> HandledKey {
         let Some(keycode) = key.keycode() else {
             return HandledKey {
                 pressed: None,
@@ -172,7 +184,7 @@ impl KeyTracker {
             };
         };
         let (pressed, owned_by_recording, changed) = if key.down {
-            self.key_down(keycode, suppressed)
+            self.key_down(key, keycode, recorder_active, text_input_active)
         } else {
             self.key_up(keycode)
         };
@@ -184,7 +196,13 @@ impl KeyTracker {
         }
     }
 
-    fn key_down(&mut self, keycode: u32, suppressed: bool) -> (Option<Vec<u32>>, bool, bool) {
+    fn key_down(
+        &mut self,
+        key: RawKey,
+        keycode: u32,
+        recorder_active: bool,
+        text_input_active: bool,
+    ) -> (Option<Vec<u32>>, bool, bool) {
         // Drop any keys whose KEYUP was missed before checking auto-repeat or adding the new key.
         self.combination.retain(|&down| (self.is_key_down)(down));
         // With nothing held, the last press has ended, missed KEYUP or not: its being the
@@ -192,13 +210,21 @@ impl KeyTracker {
         if self.combination.is_empty() {
             self.press_owned_by_recording = false;
         }
-        if suppressed {
-            self.press_owned_by_recording = true;
-        }
         // Windows repeats the keydown of a key that is held down: only the first one is a
-        // press, and only the first one changes the keys that are down.
+        // press, and only the first one changes the keys that are down. The press it began
+        // keeps its owner through the repeats.
         if self.combination.contains(&keycode) {
             return (None, self.press_owned_by_recording, false);
+        }
+        // A press that starts under a recording session is the session's, function keys
+        // included. A press that starts in a text field is the field's — every key that
+        // types, and the combinations of those. A function key types nothing, and the press
+        // it goes into is the hotkeys' again, whatever keys the field is already holding:
+        // Shift+F9 out of a text field is Shift+F9 of the hotkeys.
+        if recorder_active || (text_input_active && !key.is_f_key()) {
+            self.press_owned_by_recording = true;
+        } else if text_input_active {
+            self.press_owned_by_recording = false;
         }
         self.combination.push(keycode);
         let pressed = (!self.process_keys_on_release).then(|| self.combination.clone());
@@ -484,21 +510,68 @@ mod tests {
 
         // F1 and Ctrl go down under the recorder, and the session ends with F1 still held.
         F1_DOWN.store(true, Ordering::SeqCst);
-        tracker.handle_with_recording(pressed(vk::VK_F1), true);
-        tracker.handle_with_recording(pressed(vk::VK_CONTROL), true);
+        tracker.handle_with_recording(pressed(vk::VK_F1), true, false);
+        tracker.handle_with_recording(pressed(vk::VK_CONTROL), true, false);
         assert!(tracker.press_owned_by_recording);
 
         // F1 comes up unseen, and Ctrl is released: the ghost F1 is pruned, and the press
         // stops being the recorder's — Space pressed next is a hotkey of its own.
         F1_DOWN.store(false, Ordering::SeqCst);
-        let handled = tracker.handle_with_recording(released(vk::VK_CONTROL), false);
+        let handled = tracker.handle_with_recording(released(vk::VK_CONTROL), false, false);
         assert_eq!(handled.pressed, None);
         assert!(tracker.combination().is_empty());
         assert!(!tracker.press_owned_by_recording);
 
-        let handled = tracker.handle_with_recording(pressed(vk::VK_SPACE), false);
+        let handled = tracker.handle_with_recording(pressed(vk::VK_SPACE), false, false);
         assert_eq!(handled.pressed, Some(vec![57]));
         assert!(!handled.owned_by_recording);
+    }
+
+    #[test]
+    fn a_function_key_pressed_into_a_text_field_takes_the_press_back_from_the_field() {
+        // Shift goes down in a text field, and F9 with it: the press is the hotkeys' from
+        // the function key on, in either release setting, and whatever key comes up first.
+        for process_keys_on_release in [false, true] {
+            let how = format!("processKeysOnRelease = {process_keys_on_release}");
+            let mut tracker = KeyTracker::new(process_keys_on_release);
+
+            let handled =
+                tracker.handle_with_recording(key(vk::VK_SHIFT, false, true), false, true);
+            assert!(
+                handled.owned_by_recording,
+                "Shift goes down in the field: {how}"
+            );
+
+            let handled = tracker.handle_with_recording(pressed(vk::VK_F9), false, true);
+            assert!(
+                !handled.owned_by_recording,
+                "F9 takes the press back from the field: {how}"
+            );
+            assert_eq!(handled.held, vec![42, 67]);
+
+            for first_up in [vk::VK_F9, vk::VK_SHIFT] {
+                let mut tracker = KeyTracker::new(process_keys_on_release);
+                tracker.handle_with_recording(key(vk::VK_SHIFT, false, true), false, true);
+                tracker.handle_with_recording(pressed(vk::VK_F9), false, true);
+                let (first, second) = if first_up == vk::VK_F9 {
+                    (vk::VK_F9, vk::VK_SHIFT)
+                } else {
+                    (vk::VK_SHIFT, vk::VK_F9)
+                };
+                let handled = tracker.handle_with_recording(key(first, false, false), false, true);
+                assert_eq!(
+                    handled.pressed,
+                    process_keys_on_release.then_some(vec![42, 67]),
+                    "the first release completes Shift+F9: {how}"
+                );
+                assert!(!handled.owned_by_recording, "{how}");
+                let handled = tracker.handle_with_recording(key(second, false, false), false, true);
+                assert_eq!(
+                    handled.pressed, None,
+                    "the second release completes nothing"
+                );
+            }
+        }
     }
 
     #[test]
@@ -507,35 +580,35 @@ mod tests {
 
         // A key that goes down changes the keys that are down, and what is down after it is
         // what the session reports; a press under a recording or a text field is its own.
-        let handled = tracker.handle_with_recording(pressed(vk::VK_CONTROL), true);
+        let handled = tracker.handle_with_recording(pressed(vk::VK_CONTROL), true, false);
         assert!(handled.changed);
         assert_eq!(handled.held, vec![29]);
         assert!(handled.owned_by_recording);
         assert_eq!(handled.pressed, None, "the hotkeys wait for the release");
 
-        let handled = tracker.handle_with_recording(pressed(vk::VK_SPACE), true);
+        let handled = tracker.handle_with_recording(pressed(vk::VK_SPACE), true, false);
         assert!(handled.changed);
         assert_eq!(handled.held, vec![29, 57]);
 
         // The auto-repeat of a held key changes nothing: the session is not told again.
-        let handled = tracker.handle_with_recording(pressed(vk::VK_SPACE), true);
+        let handled = tracker.handle_with_recording(pressed(vk::VK_SPACE), true, false);
         assert!(!handled.changed);
         assert_eq!(handled.held, vec![29, 57]);
 
         // A tracked key that comes up changes the keys that are down all the same, and what
         // is left is what the session reports of it. The hotkeys are checked against what
         // was held right before, the key still in it, as ever.
-        let handled = tracker.handle_with_recording(released(vk::VK_SPACE), true);
+        let handled = tracker.handle_with_recording(released(vk::VK_SPACE), true, false);
         assert!(handled.changed);
         assert_eq!(handled.held, vec![29]);
         assert_eq!(handled.pressed, Some(vec![29, 57]));
 
         // The release of a key that was never down changes nothing, and neither does a key
         // the fork has no code for.
-        let handled = tracker.handle_with_recording(released(b'B' as u32), true);
+        let handled = tracker.handle_with_recording(released(b'B' as u32), true, false);
         assert!(!handled.changed);
         assert_eq!(handled.held, vec![29]);
-        let handled = tracker.handle_with_recording(pressed(0xFF), true);
+        let handled = tracker.handle_with_recording(pressed(0xFF), true, false);
         assert!(!handled.changed);
         assert_eq!(handled.held, vec![29]);
         assert!(!handled.owned_by_recording);
@@ -574,19 +647,20 @@ mod tests {
 
             // Numpad 1 goes down with Num Lock on, and Num Lock is tapped under it.
             NUMPAD1_DOWN.store(true, Ordering::SeqCst);
-            let handled = tracker.handle_with_recording(pressed(vk::VK_NUMPAD1), true);
+            let handled = tracker.handle_with_recording(pressed(vk::VK_NUMPAD1), true, false);
             assert!(handled.changed);
             assert_eq!(handled.held, vec![79]);
-            tracker.handle_with_recording(pressed(vk::VK_NUMLOCK), true);
+            tracker.handle_with_recording(pressed(vk::VK_NUMLOCK), true, false);
             let held = tracker
-                .handle_with_recording(released(vk::VK_NUMLOCK), true)
+                .handle_with_recording(released(vk::VK_NUMLOCK), true, false)
                 .held;
             assert_eq!(held, vec![79]);
 
             for still_down_in_windows in [false, true] {
                 NUMPAD1_DOWN.store(still_down_in_windows, Ordering::SeqCst);
-                tracker.handle_with_recording(pressed(vk::VK_NUMPAD1), true);
-                let handled = tracker.handle_with_recording(key(vk::VK_END, false, false), true);
+                tracker.handle_with_recording(pressed(vk::VK_NUMPAD1), true, false);
+                let handled =
+                    tracker.handle_with_recording(key(vk::VK_END, false, false), true, false);
                 assert!(
                     handled.changed,
                     "processKeysOnRelease = {process_keys_on_release}, still down = {still_down_in_windows}"
@@ -606,9 +680,9 @@ mod tests {
                 );
 
                 // The press that follows is a key of its own.
-                let next = tracker.handle_with_recording(pressed(vk::VK_SPACE), false);
+                let next = tracker.handle_with_recording(pressed(vk::VK_SPACE), false, false);
                 assert!(!next.owned_by_recording);
-                tracker.handle_with_recording(released(vk::VK_SPACE), false);
+                tracker.handle_with_recording(released(vk::VK_SPACE), false, false);
             }
         }
     }
@@ -631,7 +705,7 @@ mod tests {
         let mut tracker = KeyTracker::new(false);
         assert!(
             tracker
-                .handle_with_recording(pressed(vk::VK_NUMPAD1), true)
+                .handle_with_recording(pressed(vk::VK_NUMPAD1), true, false)
                 .changed
         );
 
@@ -639,12 +713,12 @@ mod tests {
         // key, which is a key of its own, nor a letter takes Numpad 1 up.
         assert!(
             !tracker
-                .handle_with_recording(key(vk::VK_END, true, false), true)
+                .handle_with_recording(key(vk::VK_END, true, false), true, false)
                 .changed
         );
         assert!(
             !tracker
-                .handle_with_recording(released(b'A' as u32), true)
+                .handle_with_recording(released(b'A' as u32), true, false)
                 .changed
         );
         assert_eq!(tracker.combination(), [79]);
@@ -652,7 +726,7 @@ mod tests {
         // Its own self does.
         assert!(
             tracker
-                .handle_with_recording(released(vk::VK_NUMPAD1), true)
+                .handle_with_recording(released(vk::VK_NUMPAD1), true, false)
                 .changed
         );
         assert!(tracker.combination().is_empty());
