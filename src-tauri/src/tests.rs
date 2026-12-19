@@ -1478,8 +1478,9 @@ fn the_window_is_made_once_however_many_ask_for_it_at_once() {
 #[test]
 fn a_profile_of_an_older_version_opens_with_the_two_flags_of_the_close() {
     for (saved, close, taskbar) in [
-        // Before the close had an answer of its own: `minToTray` said both ways of leaving.
-        (r#"{ "minToTray": true }"#, CloseAction::Tray, false),
+        // Before the close had an answer of its own: `minToTray` sets closeAction while
+        // `minimizeToTaskbar` defaults to true when omitted.
+        (r#"{ "minToTray": true }"#, CloseAction::Tray, true),
         (r#"{ "minToTray": false }"#, CloseAction::Exit, true),
         // The third answer of a version before this one: both flags on.
         (r#"{ "closeAction": "minimize" }"#, CloseAction::Tray, true),
