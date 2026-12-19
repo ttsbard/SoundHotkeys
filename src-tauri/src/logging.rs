@@ -1,6 +1,6 @@
 //! A log file: what an application without a console leaves behind.
 //!
-//! One file, `<profile>/logs/soundHotkeys.log`, in UTC. Once it is past [`MAX_BYTES`] it is moved to
+//! One file, `<profile>/logs/SoundHotkeys.log`, in UTC. Once it is past [`MAX_BYTES`] it is moved to
 //! `soundHotkeys.old.log`, which replaces the one before it. What is logged is chosen by `RUST_LOG`, as
 //! `env_logger` reads it (`debug`, `ms_audio=trace`); without it, `Info`, and `Debug` in a
 //! debug build. The line is also written to the standard error, for `cargo tauri dev`.

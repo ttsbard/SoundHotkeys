@@ -11,7 +11,7 @@
 //! the audio and input engines at compile time, and lets tests stand in plain fakes.
 //!
 //! * [`PlaybackEngine`] is the entry point: it launches, stops, takes the reports of the
-//!   audio engine, and keeps the progress to save in `PlaybackState.json`.
+//!   audio engine, and keeps the progress to save in `playbackState.json`.
 //! * [`selector`] holds [`GroupSelector`], the progress of one group and how it picks what a
 //!   launch plays: `Sequence`, `Shuffle` (a Fisher-Yates cycle without repeats), `Random`,
 //!   `First` and `Combine`, nested groups included.

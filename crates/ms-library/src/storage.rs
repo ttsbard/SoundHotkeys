@@ -29,14 +29,14 @@ pub const SETTINGS_FILE: &str = "settings.json";
 /// The file name of the soundboards.
 pub const SOUNDBOARDS_FILE: &str = "soundboards.json";
 /// The file name of the playback progress.
-pub const PLAYBACK_STATE_FILE: &str = "PlaybackState.json";
+pub const PLAYBACK_STATE_FILE: &str = "playbackState.json";
 /// The file name of the remembered import operations.
 pub const IMPORT_OPERATIONS_FILE: &str = "ImportOperations.json";
 
 /// The folder of the profile inside the app data directory.
 const PROFILE_DIR: &str = "SoundHotkeys";
 /// Where imported sounds go when the settings name no folder.
-const SOUNDS_DIR: &str = "Sounds";
+const SOUNDS_DIR: &str = "sounds";
 /// What a soundboard that has nothing saved yet is called.
 const DEFAULT_SOUNDBOARD_NAME: &str = "Default";
 
@@ -91,7 +91,7 @@ impl Storage {
         self.dir.join(SOUNDBOARDS_FILE)
     }
 
-    /// `<app_data>/SoundHotkeys/PlaybackState.json`.
+    /// `<app_data>/SoundHotkeys/playbackState.json`.
     pub fn playback_state_path(&self) -> PathBuf {
         self.dir.join(PLAYBACK_STATE_FILE)
     }
@@ -101,7 +101,7 @@ impl Storage {
         self.dir.join(IMPORT_OPERATIONS_FILE)
     }
 
-    /// `<app data>/SoundHotkeys/Sounds`: where imported sounds go when the settings name no
+    /// `<app data>/SoundHotkeys/sounds`: where imported sounds go when the settings name no
     /// folder (`MS.defaultSoundsPath`).
     pub fn default_sounds_dir(&self) -> &Path {
         &self.sounds_dir
@@ -201,7 +201,7 @@ impl Storage {
         }
     }
 
-    /// Saves the playback progress as `PlaybackState.json`.
+    /// Saves the playback progress as `playbackState.json`.
     pub fn save_playback_state(&self, state: &PlaybackStateData) -> Result<(), CoreError> {
         self.write_json(&self.playback_state_path(), &to_json(state)?)
     }
@@ -312,8 +312,8 @@ fn claim_uuid(node: &mut Value, seen: &mut HashSet<String>) -> bool {
     replaced
 }
 
-/// The JSON the fork writes: `JSON.stringify(value, undefined, 4)`.
-fn to_json<T: Serialize>(value: &T) -> Result<String, CoreError> {
+/// Serialize profile files with a consistent four-space indent.
+pub fn to_json<T: Serialize>(value: &T) -> Result<String, CoreError> {
     let mut buffer = Vec::new();
     let formatter = serde_json::ser::PrettyFormatter::with_indent(b"    ");
     value.serialize(&mut serde_json::Serializer::with_formatter(
@@ -817,7 +817,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let storage = Storage::new(dir.path());
         let default = storage.sounds_location(&SettingsData::default());
-        assert_eq!(default, dir.path().join("SoundHotkeys").join("Sounds"));
+        assert_eq!(default, dir.path().join("SoundHotkeys").join("sounds"));
         assert_eq!(default, storage.default_sounds_dir());
 
         let settings = SettingsData {
@@ -832,7 +832,7 @@ mod tests {
 
     // --- Playback state ---
 
-    /// `PlaybackState.json` as the fork writes it.
+    /// `playbackState.json` as the fork writes it.
     const PLAYBACK_STATE: &str = r#"{
     "groups": {
         "G1": {

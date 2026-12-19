@@ -90,7 +90,7 @@ impl PlaybackEngine {
         Self::restore(audio, input, sink, PlaybackStateData::default())
     }
 
-    /// An engine that continues the progress saved in `PlaybackState.json`. The groups get
+    /// An engine that continues the progress saved in `playbackState.json`. The groups get
     /// it back as the engine meets them, in the first [`sync`](Self::sync); what does not fit
     /// a group anymore is dropped there.
     pub fn restore(
@@ -386,7 +386,7 @@ impl PlaybackEngine {
         self.progress.view(group_uuid)
     }
 
-    /// What `PlaybackState.json` is to hold: the last confirmed progress of every group.
+    /// What `playbackState.json` is to hold: the last confirmed progress of every group.
     pub fn playback_state(&self) -> &PlaybackStateData {
         self.progress.persisted()
     }

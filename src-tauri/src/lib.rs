@@ -67,6 +67,10 @@ pub fn run() {
         return;
     }
 
+    if let Err(error) = migration::normalize_names(storage.dir()) {
+        eprintln!("Could not normalize profile names: {error}");
+    }
+
     // The log goes to the profile. Without a place for one, it still reaches the standard
     // error.
     let log_file = paths::log_file();

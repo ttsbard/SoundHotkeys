@@ -10,7 +10,7 @@
 //!    update, its persisted progress and its rollback.
 //! ```
 //!
-//! A restart boots a new application on what the quit left in `PlaybackState.json`
+//! A restart boots a new application on what the quit left in `playbackState.json`
 //! (`quit_and_restart`), and the audio engine is replayed by hand (`App::started`,
 //! `App::ended`, `App::failed`), each addressed by the instance id of the launched copy it
 //! belongs to.

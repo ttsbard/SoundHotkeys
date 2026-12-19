@@ -1,5 +1,5 @@
 //! The playback progress of every group of the application: the [`GroupSelector`]s at work,
-//! and the progress as it is persisted to `PlaybackState.json`. The port of
+//! and the progress as it is persisted to `playbackState.json`. The port of
 //! `PlaybackStateCache` (`src/main/data/playbackStateCache.ts`).
 //!
 //! Only confirmed progress reaches the persisted state: the launch of a group advances its
@@ -18,7 +18,7 @@ use crate::selector::GroupSelector;
 #[derive(Debug, Default)]
 pub(crate) struct ProgressStore {
     selectors: BTreeMap<String, GroupSelector>,
-    /// What `PlaybackState.json` is to hold: the last confirmed progress of every group, by
+    /// What `playbackState.json` is to hold: the last confirmed progress of every group, by
     /// the uuid of the group.
     persisted: PlaybackStateData,
     /// Whether the persisted progress moved on since the caller last asked.
@@ -68,7 +68,7 @@ impl ProgressStore {
         self.persisted.groups.get(uuid)
     }
 
-    /// What `PlaybackState.json` is to hold.
+    /// What `playbackState.json` is to hold.
     pub(crate) fn persisted(&self) -> &PlaybackStateData {
         &self.persisted
     }

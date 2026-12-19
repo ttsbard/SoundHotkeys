@@ -15,7 +15,7 @@ pub fn migrate(root: &Path, target: &Path) -> io::Result<()> {
         .tempdir_in(root)?;
     let sounds = old.join("Sounds");
     if sounds.try_exists()? && !sounds.symlink_metadata()?.file_type().is_symlink() {
-        copy_tree(&sounds, &stage.path().join("Sounds"))?;
+        copy_tree(&sounds, &stage.path().join("sounds"))?;
     }
     for name in [SETTINGS_FILE, SOUNDBOARDS_FILE, PLAYBACK_STATE_FILE] {
         let file = old.join(name);
@@ -65,10 +65,12 @@ fn relocate(data: &mut Value, old: &Path, new: &Path, staged: &Path) {
                 ) {
                     if let Value::String(path) = value {
                         if let Ok(rest) = Path::new(path).strip_prefix(old) {
-                            if rest.starts_with("Sounds")
-                                && (staged.join(rest).exists() || !old.join(rest).exists())
-                            {
-                                *path = new.join(rest).to_string_lossy().into_owned();
+                            if let Ok(relative) = rest.strip_prefix("Sounds") {
+                                let mut dest = std::path::PathBuf::from("sounds");
+                                dest.extend(relative.components());
+                                if staged.join(&dest).exists() || !old.join(rest).exists() {
+                                    *path = new.join(dest).to_string_lossy().into_owned();
+                                }
                             }
                         }
                     }
@@ -79,6 +81,47 @@ fn relocate(data: &mut Value, old: &Path, new: &Path, staged: &Path) {
         }
         _ => {}
     }
+}
+
+// Opening an existing file on Windows preserves its old spelling. Rename the
+// directory entry before opening the log or reading the profile.
+pub fn normalize_names(profile: &Path) -> io::Result<()> {
+    fn normalize(dir: &Path, names: &[&str]) -> io::Result<()> {
+        if !dir.try_exists()? {
+            return Ok(());
+        }
+        let entries = fs::read_dir(dir)?
+            .map(|entry| entry.map(|e| e.file_name()))
+            .collect::<io::Result<Vec<_>>>()?;
+        for &name in names {
+            let mut matching = entries
+                .iter()
+                .filter(|n| n.eq_ignore_ascii_case(std::ffi::OsStr::new(name)));
+            if let Some(actual) = matching.next() {
+                if matching.next().is_some() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::AlreadyExists,
+                        format!("Ambiguous profile entry: {name}"),
+                    ));
+                }
+                if actual != name {
+                    fs::rename(dir.join(actual), dir.join(name))?;
+                }
+            }
+        }
+        Ok(())
+    }
+    normalize(
+        profile,
+        &[
+            "logs",
+            "sounds",
+            PLAYBACK_STATE_FILE,
+            SETTINGS_FILE,
+            SOUNDBOARDS_FILE,
+        ],
+    )?;
+    normalize(&profile.join("logs"), &["SoundHotkeys.log"])
 }
 
 #[cfg(test)]
@@ -102,9 +145,37 @@ mod tests {
         let copied: Value = serde_json::from_slice(&fs::read(new.dir().join(SETTINGS_FILE))?)?;
         assert_eq!(
             copied["soundsLocation"],
-            serde_json::json!(new.dir().join("Sounds"))
+            serde_json::json!(new.dir().join("sounds"))
         );
         assert!(new.dir().join(PLAYBACK_STATE_FILE).is_file());
+        Ok(())
+    }
+
+    #[test]
+    fn normalizes_existing_entries_without_touching_backups() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        fs::create_dir(root.join("Logs"))?;
+        fs::create_dir(root.join("Sounds"))?;
+        fs::write(root.join("Logs/soundHotkeys.log"), b"log")?;
+        fs::write(root.join("Sounds/a.wav"), b"clip")?;
+        fs::write(root.join("PlaybackState.json"), b"{}")?;
+        fs::write(root.join("PlaybackState.json.pre-migration.bak"), b"backup")?;
+        normalize_names(root)?;
+        normalize_names(root)?;
+        for path in [
+            "logs",
+            "sounds",
+            "logs/SoundHotkeys.log",
+            "playbackState.json",
+            "PlaybackState.json.pre-migration.bak",
+        ] {
+            let file = root.join(path);
+            assert!(fs::read_dir(file.parent().unwrap())?
+                .any(|e| e.unwrap().file_name() == file.file_name().unwrap()));
+        }
+        assert_eq!(fs::read(root.join("sounds/a.wav"))?, b"clip");
+        assert_eq!(fs::read(root.join("logs/SoundHotkeys.log"))?, b"log");
         Ok(())
     }
 
@@ -123,7 +194,7 @@ mod tests {
         fs::write(old.join(SOUNDBOARDS_FILE), data.to_string())?;
         migrate(root, new.dir())?;
         let copied: Value = serde_json::from_slice(&fs::read(new.dir().join(SOUNDBOARDS_FILE))?)?;
-        let dest = new.dir().join("Sounds/sub/a.wav");
+        let dest = new.dir().join("sounds").join("sub").join("a.wav");
         assert_eq!(copied[0]["path"], serde_json::json!(dest));
         assert_eq!(copied[1], data[1]);
         assert_eq!(fs::read(dest)?, fs::read(audio)?);

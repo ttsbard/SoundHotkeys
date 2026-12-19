@@ -627,7 +627,7 @@ impl App {
     }
 
     /// What `before-quit` does, in its order: commits the launches that started and writes
-    /// the playback state. Gives what `PlaybackState.json` holds afterwards, read back the
+    /// the playback state. Gives what `playbackState.json` holds afterwards, read back the
     /// way the next start reads it.
     pub(crate) fn quit(&mut self) -> ms_core::models::PlaybackStateData {
         self.engine.commit_started_launches();
@@ -915,7 +915,7 @@ impl App {
 }
 
 /// `quitApp(app)` followed by `startApp()` on what it left: the new application, and what
-/// `PlaybackState.json` holds in between (`readState()`).
+/// `playbackState.json` holds in between (`readState()`).
 pub(crate) fn quit_and_restart(app: &mut App) -> (App, ms_core::models::PlaybackStateData) {
     let options = app.options();
     let state = app.quit();

@@ -9,13 +9,13 @@ pub fn app_data() -> Option<PathBuf> {
     dirs::config_dir()
 }
 
-/// `<profile>/logs/soundHotkeys.log`: what the application writes when it has no console.
+/// `<profile>/logs/SoundHotkeys.log`: what the application writes when it has no console.
 pub fn log_file() -> Option<PathBuf> {
     app_data().map(|root| {
         ms_library::storage::Storage::new(root)
             .dir()
             .join("logs")
-            .join("soundHotkeys.log")
+            .join("SoundHotkeys.log")
     })
 }
 
