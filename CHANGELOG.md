@@ -1,30 +1,31 @@
 # Changelog
 
-All notable changes to SoundHotkeys are documented in this file. The release
-workflow (`.github/workflows/build.yml`) turns the section for a tag
-(`## [MAJOR.MINOR.PATCH]`) into the GitHub release body; a tag without a
-matching section publishes with the body left unchanged.
-
 ## [Unreleased]
 
-## [0.1.0]
+## [1.0.0]
 
-## English
+### Русский
 
-First preview of SoundHotkeys for Windows x64. Assign global shortcuts to clips or groups, cycle through variations with Sequence or Shuffle and route playback to two devices.
+На создание SoundHotkeys нас вдохновил [Mega Soundboard](https://github.com/Tom4nt/Mega-Soundboard). Для первого выпуска мы реализовали ядро приложения на Rust и интерфейс на Tauri 2. К привычному запуску звуков по горячим клавишам добавили группы с сохранением прогресса, синхронизацию панелей с папками и установку обновлений с проверкой подписи.
 
-1. Download **SoundHotkeys_0.1.0_x64-setup.exe** below. The installer is unsigned.
-2. SoundHotkeys automatically copies your previous profile on first launch.
-3. Choose a playback device, add a clip and right-click it to record a shortcut.
+- **Группы звуков.** Назначьте одну клавишу на несколько записей. Воспроизводите их по порядку или в случайном порядке без повторов внутри цикла. Прогресс сохраняется между запусками.
+- **Папки и библиотека.** Свяжите панель с папкой, чтобы обновлять список звуков автоматически. В настройках можно выбрать новое хранилище и перенести записи. Если папка временно недоступна, звуки останутся на панели.
+- **Горячие клавиши.** При назначении сочетания приложение показывает конфликты и предлагает их разрешить. Функциональные клавиши работают и при вводе текста.
+- **Управление воспроизведением.** Запускайте и останавливайте звук прямо на карточке. Настраивайте громкость основного и дополнительного выходов независимо.
+- **Запуск и окно.** Включите автозапуск с Windows и выберите, что происходит при сворачивании и закрытии окна. При возвращении из трея восстанавливаются размер и положение окна.
+- **Обновления.** Читайте описание новой версии в приложении и устанавливайте обновления с проверкой подписи, когда для выпуска доступна подпись.
 
-[User guide](https://github.com/ttsbard/SoundHotkeys/blob/v0.1.0/docs/en/guide.md) · [Migration and troubleshooting](https://github.com/ttsbard/SoundHotkeys/blob/v0.1.0/docs/en/profile.md)
+[Руководство](https://github.com/ttsbard/SoundHotkeys/blob/1.0.0/docs/ru/guide.md)
 
-## Русский
+### English
 
-Первая ознакомительная сборка SoundHotkeys для Windows x64. Назначайте глобальные сочетания клавиш на звуки и группы, запускайте записи по порядку или без повторов и выводите звук на два устройства.
+[Mega Soundboard](https://github.com/Tom4nt/Mega-Soundboard) inspired SoundHotkeys. For version 1.0.0, we built the application core in Rust and the interface on Tauri 2. Alongside familiar hotkey playback, we added sound groups that remember their progress, boards that sync with folders, and signature verification for in-app updates.
 
-1. Скачайте **SoundHotkeys_0.1.0_x64-setup.exe** ниже. Установщик без цифровой подписи.
-2. При первом запуске SoundHotkeys автоматически копирует прежний профиль.
-3. Выберите устройство вывода, добавьте звук и щёлкните по нему правой кнопкой, чтобы записать хоткей.
+- **Sound groups.** Assign one shortcut to several clips. Play them in sequence or shuffle them without repeating a clip within a cycle. Progress carries over between sessions.
+- **Folders and library.** Link a board to a folder to keep its clips in sync. Choose a new storage folder and move recordings from Settings. Clips stay on the board if a folder becomes temporarily unavailable.
+- **Hotkeys.** Resolve conflicting shortcuts while recording a combination. Function keys remain available when typing in a text field.
+- **Playback controls.** Play and stop a clip directly on its card. Set separate volume levels for the primary and secondary outputs.
+- **Startup and window.** Start with Windows and choose how the window behaves when minimized or closed. Reopening from the tray restores its size and position.
+- **Updates.** Read release notes in the app and install updates with signature verification when a signed installer is available.
 
-[Руководство](https://github.com/ttsbard/SoundHotkeys/blob/v0.1.0/docs/ru/guide.md) · [Переход и решение проблем](https://github.com/ttsbard/SoundHotkeys/blob/v0.1.0/docs/ru/profile.md)
+[User guide](https://github.com/ttsbard/SoundHotkeys/blob/1.0.0/docs/en/guide.md)

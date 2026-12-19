@@ -33,7 +33,7 @@ jobs:
           while (( SECONDS < deadline )); do
             run_id=$(gh api \
               "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?head_sha=${GITHUB_SHA}&event=push&per_page=20" \
-              --jq '.workflow_runs | map(select(.head_branch == "master" or .head_branch == "main")) | sort_by(.created_at) | last | .id // empty')
+              --jq '.workflow_runs | map(select(.head_branch == "master")) | sort_by(.created_at) | last | .id // empty')
 
             if [[ -z "$run_id" ]]; then
               echo "CI for ${GITHUB_SHA} has not appeared yet; waiting..."
@@ -86,24 +86,8 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Extract version from tag
-        id: get_version
-        run: |
-          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_TYPE" == tag ]]; then
-            VERSION="$GITHUB_REF_NAME"
-            echo "VERSION=$VERSION" >> $GITHUB_OUTPUT
-            echo "Using tag version: $VERSION"
-          else
-            # Use default dev version for manual runs
-            echo "VERSION=0.1.0-dev" >> $GITHUB_OUTPUT
-            echo "Using dev version"
-          fi
-        shell: bash
-
-      # npm ci runs before the version is changed so package-lock.json stays
-      # in sync with the committed package.json.
-      - name: Set version
-        run: node scripts/set-version.cjs "${{ steps.get_version.outputs.VERSION }}"
+      - name: Check committed release version and notes
+        run: node scripts/check-release.cjs
 
       - name: Build application
         shell: pwsh
@@ -131,6 +115,7 @@ jobs:
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
+          if-no-files-found: error
           name: app-windows-x86_64
           path: |
             target/release/*.exe

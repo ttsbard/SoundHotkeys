@@ -122,18 +122,15 @@ if (-not (Test-Path $markerFile)) {
 }
 
 # --- Tauri CLI ----------------------------------------------------------------
-# Локально используется cargo-tauri; на CI-раннерах без него — npm-пакет той же
-# версии, что в installer-джобе ci.yml.
-if (Get-Command cargo-tauri -ErrorAction SilentlyContinue) {
-    function Invoke-Tauri { & cargo tauri @args }
-} else {
-    Write-WarnLine "cargo-tauri not found in PATH; falling back to npx @tauri-apps/cli@2.10.0"
-    function Invoke-Tauri { npx --yes '@tauri-apps/cli@2.10.0' @args }
+# npm ci устанавливает одинаковую версию Tauri CLI локально и в GitHub Actions.
+$tauri = Join-Path $repoRoot 'node_modules/.bin/tauri.cmd'
+if (-not (Test-Path -LiteralPath $tauri -PathType Leaf)) {
+    throw 'Tauri CLI not found. Run npm ci before building.'
 }
 
 if ($Mode -eq 'debug') {
     Write-Step "Building debug binary (tauri build --debug --no-bundle)..."
-    Invoke-Tauri build --debug --no-bundle
+    & $tauri build --debug --no-bundle
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     $exe = Join-Path $effectiveTarget 'debug\SoundHotkeys.exe'
     Write-Ok "Done: $exe"
@@ -149,13 +146,13 @@ if ($Mode -eq 'debug') {
         $updaterConfigPath = Join-Path ([IO.Path]::GetTempPath()) ("soundhotkeys-updater-{0}.json" -f [guid]::NewGuid())
         try {
             [IO.File]::WriteAllText($updaterConfigPath, $updaterConfig)
-            Invoke-Tauri build --config $updaterConfigPath
+            & $tauri build --config $updaterConfigPath '--' '--locked'
         } finally {
             [IO.File]::Delete($updaterConfigPath)
         }
     } else {
         Write-Step "Building release + NSIS installer (tauri build)..."
-        Invoke-Tauri build
+        & $tauri build '--' '--locked'
     }
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     $exe = Join-Path $effectiveTarget 'release\SoundHotkeys.exe'

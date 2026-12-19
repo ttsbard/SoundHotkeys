@@ -38,6 +38,8 @@ jobs:
 
       - run: npm ci
 
+      - run: node scripts/check-release.cjs
+
       - run: npm test
 
       - run: npm run build
@@ -87,7 +89,7 @@ jobs:
         with:
           prefix-key: installer
       - run: npm ci
-      - run: npx --yes "@tauri-apps/cli@2.10.0" build --bundles nsis -- --locked
+      - run: .\scripts\build.ps1 -Mode release
       - name: Verify installer and collect release files
         shell: pwsh
         run: |
@@ -124,6 +126,6 @@ jobs:
           exe=(SoundHotkeys_*_x64-setup.exe)
           [[ ${#exe[@]} == 1 && ${exe[0]} =~ ^SoundHotkeys_([0-9]+\.[0-9]+\.[0-9]+)_x64-setup\.exe$ ]]
           version="${BASH_REMATCH[1]}"
-          gh release create "v$version" --repo "$GITHUB_REPOSITORY" \
+          gh release create "$version" --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --draft --prerelease --title "SoundHotkeys $version" \
             --notes-file notes.md "${exe[0]}" SHA256SUMS

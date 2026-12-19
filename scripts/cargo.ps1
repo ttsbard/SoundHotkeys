@@ -2,7 +2,7 @@
 #
 # Использование:
 #   .\scripts\cargo.ps1 test --workspace
-#   .\scripts\cargo.ps1 clippy --workspace -- -D warnings
+#   .\scripts\cargo.ps1 clippy --workspace '--' -D warnings
 #   .\scripts\cargo.ps1 build --release -p soundhotkeys
 
 $ErrorActionPreference = 'Stop'
