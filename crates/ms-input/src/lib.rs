@@ -38,7 +38,7 @@ fn chord(codes: &[u32]) -> Option<Chord> {
             0x11 => 2,
             0x10 => 4,
             0x5b | 0x5c => 8,
-            0 | 0x7b => return None, // F12 is reserved for the debugger.
+            0 => return None,
             _ => {
                 if vk.replace(key).is_some() {
                     return None;
@@ -51,7 +51,11 @@ fn chord(codes: &[u32]) -> Option<Chord> {
         }
         mods |= bit;
     }
-    Some((mods, vk?))
+    let vk = vk?;
+    if vk == 0x7b && mods == 0 {
+        return None; // Bare F12 is reserved for the debugger.
+    }
+    Some((mods, vk))
 }
 impl Win32Input {
     pub fn new(handler: Arc<HotkeyHandler>) -> Result<Self, CoreError> {
@@ -83,7 +87,7 @@ impl Win32Input {
                 if let Some(key) = chord(&codes) {
                     wanted.entry(key).or_insert(codes);
                 } else {
-                    log::warn!("Unsupported Windows hotkey skipped");
+                    log::warn!("Unsupported Windows hotkey skipped: {codes:?}");
                 }
             }
         }
@@ -242,7 +246,9 @@ mod tests {
     fn assigned_chords() {
         assert_eq!(chord(&[42, 67]), Some((4, 0x78)));
         assert_eq!(chord(&[42, 64]), Some((4, 0x75)));
+        assert_eq!(chord(&[42, 88]), Some((4, 0x7b)));
         assert_eq!(chord(&[29, 42, 22]), Some((6, 0x55)));
+        assert_eq!(chord(&[88]), None);
         assert_eq!(chord(&[42]), None);
         assert_eq!(chord(&[30, 31]), None);
         assert_eq!(chord(&[]), None);
