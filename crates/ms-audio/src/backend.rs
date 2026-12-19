@@ -1400,6 +1400,11 @@ mod tests {
             .play_batch(vec![item("copy", sound.path())], on_main("default"), false)
             .unwrap();
         waited_for(|| (engine.cache.len() == 1).then_some(()));
+        // The entire clip is buffered. Drive the fake device without a sleep per
+        // callback: 1500 Windows timer ticks can exceed the polling deadline.
+        for _ in 0..1500 {
+            callback(&engine, MAIN);
+        }
         play_out(&engine, MAIN);
     }
 
@@ -1490,7 +1495,10 @@ mod tests {
         engine
             .play_batch(vec![item("copy", sound.path())], on_main("default"), false)
             .unwrap();
-        waited_for(|| (loudest(&callback(&engine, MAIN)) > 0.0).then_some(()));
+        // The synthetic callbacks below run faster than real time. Start with
+        // the complete clip so a decoder underrun cannot masquerade as EOF.
+        waited_for(|| (engine.cache.len() == 1).then_some(()));
+        assert!(loudest(&callback(&engine, MAIN)) > 0.0);
 
         // Three times past its end, and it is still going.
         engine.set_loop(true);
