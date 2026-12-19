@@ -14,12 +14,6 @@ use crate::localization::{catalog, LocalizationSnapshot};
 use crate::state::{AppState, Core, PlayableView, PlayingCopy, UnfinishedImportView};
 use crate::tree::Place;
 
-/// Increments on every version that should display the changelog (`MS.latestWithLog`).
-pub const LATEST_WITH_LOG: usize = 5;
-
-/// The changelog the window shows (`src/res/news.html`): a static page of its own, trusted.
-const NEWS_HTML: &str = include_str!("../../../src/res/news.html");
-
 /// Everything the window needs when it loads (`IInitialContent`). The window is destroyed while
 /// the application sits in the tray, so a window has no state of its own: it starts from this.
 #[derive(Debug, Clone, Serialize)]
@@ -28,7 +22,6 @@ pub struct InitialContent {
     pub settings: SettingsData,
     pub soundboards: Vec<SoundboardData>,
     pub initial_playables: Vec<PlayableView>,
-    pub should_show_changelog: bool,
     pub audio_devices: Vec<AudioDeviceInfo>,
     pub playing_instances: Vec<PlayingCopy>,
     /// The soundboard `initial_playables` are of, which is not always the one the settings
@@ -45,7 +38,6 @@ impl Core {
     pub fn initial_content(&self, audio_devices: Vec<AudioDeviceInfo>) -> InitialContent {
         let settings = self.settings();
         InitialContent {
-            should_show_changelog: settings.latest_log_viewed < LATEST_WITH_LOG,
             soundboards: self.get_soundboards(),
             initial_playables: self.items_of(&Place::soundboard(self.current_index())),
             playing_instances: self.playing.clone(),
@@ -91,23 +83,6 @@ pub fn get_localization(state: State<'_, AppState>) -> LocalizationSnapshot {
 #[tauri::command]
 pub fn get_version(app: AppHandle) -> String {
     app.package_info().version.to_string()
-}
-
-#[tauri::command]
-pub fn get_news_html() -> &'static str {
-    NEWS_HTML
-}
-
-#[tauri::command]
-pub fn should_show_changelog(state: State<'_, AppState>) -> bool {
-    state.0.settings().latest_log_viewed < LATEST_WITH_LOG
-}
-
-#[tauri::command]
-pub fn flag_changelog_viewed(state: State<'_, AppState>) {
-    state.0.change_settings(true, |settings| {
-        settings.latest_log_viewed = LATEST_WITH_LOG
-    });
 }
 
 /// There is no update feed for this version of the application: the state stays unknown, and

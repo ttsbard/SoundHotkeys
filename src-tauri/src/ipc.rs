@@ -40,7 +40,6 @@ pub mod command {
     pub const GET_SOUNDBOARDS: &str = "get_soundboards";
     pub const GET_INITIAL_SOUNDBOARD_INDEX: &str = "get_initial_soundboard_index";
     pub const SORT_SOUNDBOARD: &str = "sort_soundboard";
-    pub const FLAG_CHANGELOG_VIEWED: &str = "flag_changelog_viewed";
     pub const INSTALL_UPDATE: &str = "install_update";
     pub const QUIT_APP: &str = "quit_app";
     /// The "×" of the title bar, by the setting `closeAction`.
@@ -52,7 +51,6 @@ pub mod command {
     pub const UPDATE_DEVICE_VOLUME: &str = "update_device_volume";
     pub const GET_SETTINGS: &str = "get_settings";
     pub const SAVE_SETTINGS: &str = "save_settings";
-    pub const SHOULD_SHOW_CHANGELOG: &str = "should_show_changelog";
     pub const EXECUTE_QUICK_ACTION: &str = "execute_quick_action";
     pub const OPEN_REPO: &str = "open_repo";
     pub const OPEN_FEEDBACK: &str = "open_feedback";
@@ -65,7 +63,6 @@ pub mod command {
     pub const START_KEY_RECORDING_SESSION: &str = "start_key_recording_session";
     pub const STOP_KEY_RECORDING_SESSION: &str = "stop_key_recording_session";
     pub const SET_TEXT_INPUT_ACTIVE: &str = "set_text_input_active";
-    pub const GET_NEWS_HTML: &str = "get_news_html";
     pub const GET_VERSION: &str = "get_version";
     /// The window handed over what it still held, as `flushRequested` asked it to.
     pub const FLUSH_COMPLETED: &str = "flush_completed";
@@ -136,7 +133,6 @@ pub const COMMANDS: &[&str] = &[
     command::GET_SOUNDBOARDS,
     command::GET_INITIAL_SOUNDBOARD_INDEX,
     command::SORT_SOUNDBOARD,
-    command::FLAG_CHANGELOG_VIEWED,
     command::INSTALL_UPDATE,
     command::QUIT_APP,
     command::CLOSE_MAIN_WINDOW,
@@ -147,7 +143,6 @@ pub const COMMANDS: &[&str] = &[
     command::UPDATE_DEVICE_VOLUME,
     command::GET_SETTINGS,
     command::SAVE_SETTINGS,
-    command::SHOULD_SHOW_CHANGELOG,
     command::EXECUTE_QUICK_ACTION,
     command::OPEN_REPO,
     command::OPEN_FEEDBACK,
@@ -160,7 +155,6 @@ pub const COMMANDS: &[&str] = &[
     command::START_KEY_RECORDING_SESSION,
     command::STOP_KEY_RECORDING_SESSION,
     command::SET_TEXT_INPUT_ACTIVE,
-    command::GET_NEWS_HTML,
     command::GET_VERSION,
     command::FLUSH_COMPLETED,
     command::PLAY,

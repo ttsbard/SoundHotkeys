@@ -58,7 +58,6 @@ export const commandNames = {
 	getSoundboards: "get_soundboards",
 	getInitialSoundboardIndex: "get_initial_soundboard_index",
 	sortSoundboard: "sort_soundboard",
-	flagChangelogViewed: "flag_changelog_viewed",
 	installUpdate: "install_update",
 	quitApp: "quit_app",
 	// The × of the title bar: the tray or the end, as `closeAction` says.
@@ -70,7 +69,6 @@ export const commandNames = {
 	setDeviceVolumeLive: "update_device_volume",
 	getSettings: "get_settings",
 	saveSettings: "save_settings",
-	shouldShowChangelog: "should_show_changelog",
 	executeQuickAction: "execute_quick_action",
 	openRepo: "open_repo",
 	openFeedback: "open_feedback",
@@ -83,7 +81,6 @@ export const commandNames = {
 	startKeyRecordingSession: "start_key_recording_session",
 	stopKeyRecordingSession: "stop_key_recording_session",
 	setTextInputActive: "set_text_input_active",
-	getNewsHtml: "get_news_html",
 	getVersion: "get_version",
 	flushCompleted: "flush_completed",
 	play: "play",
@@ -167,7 +164,6 @@ export function createCommandActions(invoke: Invoke): CommandActions {
 		getInitialSoundboardIndex: () => call<number>(names.getInitialSoundboardIndex),
 		sortSoundboard: uuid => call<void>(names.sortSoundboard, { uuid }),
 
-		flagChangelogViewed: () => fire(names.flagChangelogViewed),
 		installUpdate: () => fire(names.installUpdate),
 		quitApp: () => fire(names.quitApp),
 		// The × of the title bar: the tray or the end, as `closeAction` says.
@@ -181,7 +177,6 @@ export function createCommandActions(invoke: Invoke): CommandActions {
 
 		getSettings: () => call<ISettingsData>(names.getSettings),
 		saveSettings: settings => call<void>(names.saveSettings, { settings }),
-		shouldShowChangelog: () => call<boolean>(names.shouldShowChangelog),
 		executeQuickAction: name => call<void>(names.executeQuickAction, { name }),
 
 		openRepo: () => fire(names.openRepo),
@@ -198,7 +193,6 @@ export function createCommandActions(invoke: Invoke): CommandActions {
 		stopKeyRecordingSession: sessionId => fire(names.stopKeyRecordingSession, { sessionId }),
 		setTextInputActive: active => fire(names.setTextInputActive, { active }),
 
-		getNewsHtml: () => call<string>(names.getNewsHtml),
 		getVersion: () => call<string>(names.getVersion),
 		flushCompleted: request => fire(names.flushCompleted, { request }),
 

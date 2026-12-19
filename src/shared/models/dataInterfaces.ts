@@ -206,7 +206,6 @@ export interface IInitialContent {
 	readonly settings: ISettingsData,
 	readonly soundboards: ISoundboardData[],
 	readonly initialPlayables: IPlayableArgs[],
-	readonly shouldShowChangelog: boolean,
 	/** The output devices the user can pick from. */
 	readonly audioDevices: readonly AudioDeviceInfo[],
 	/** The copies that play at the time of the snapshot, the ones started by a hotkey while no

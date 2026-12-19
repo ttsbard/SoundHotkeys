@@ -4,7 +4,6 @@
   "name": "English",
   "messages": {
     "about.back": "Back",
-    "about.changes": "What's New",
     "about.feedback": "Feedback",
     "about.github": "GitHub",
     "about.help.appearance.text": "Settings → Language and theme picks the language of the interface and the theme, dark or light, and Settings → Zoom factor sets the scale. All are saved as soon as they are picked: the theme applies at once, and the window greets you in it after a start and on the way back from the tray.",
@@ -157,7 +156,6 @@
     "modal.discard.action": "Discard",
     "modal.discard.confirm": "Close without saving? All unsaved changes will be lost.",
     "modal.discard.title": "Discard changes",
-    "news.title": "What's New",
     "quickActions.keybinds": "Keybinds",
     "quickActions.loopSounds": "Repeat the sound until stopped",
     "quickActions.overlapSounds": "A new sound doesn't stop the previous one",

@@ -19,7 +19,7 @@ import {
 	Toggler,
 	Tooltip,
 } from "./elements";
-import { ConfirmModal, MessageModal, MSModal, NewsModal } from "./modals";
+import { ConfirmModal, MessageModal, MSModal } from "./modals";
 import showSourceCleanupFailures from "./modals/sourceCleanupNotice";
 import { setupUpdateBubble } from "./updateBubble";
 import { presentCommandError } from "../ipc/commandError";
@@ -165,12 +165,6 @@ export async function start(transport: Transport): Promise<void> {
 
 	MSR.instance.draggableManager.onDragUpdate.addHandler(handleDragMove);
 	MSR.instance.draggableManager.onDragEnd.addHandler(handleDragEnd);
-
-	if (content.shouldShowChangelog) {
-		const modal = await NewsModal.load();
-		void modal.open();
-		window.actions.flagChangelogViewed();
-	}
 
 	// The soundboard of the snapshot, which its items belong to: the one it says is current, else
 	// the one the settings select.

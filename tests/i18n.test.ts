@@ -114,8 +114,8 @@ describe("a message with parameters", () => {
 
 describe("what is missing", () => {
 	test("is said in English, and as the key itself when English lacks it too", () => {
-		const translator = new Translator("ru", { ...ru, "news.title": "", "sound.add": "" }, { ...en, "sound.add": "" });
-		expect(translator.message("news.title" as MessageKey)).toBe(en["news.title"]);
+		const translator = new Translator("ru", { ...ru, "about.feedback": "", "sound.add": "" }, { ...en, "sound.add": "" });
+		expect(translator.message("about.feedback" as MessageKey)).toBe(en["about.feedback"]);
 		expect(translator.message("sound.add" as MessageKey)).toBe("sound.add");
 		expect(translator.t("keys.none")).toBe("Не назначено");
 	});

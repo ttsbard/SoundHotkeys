@@ -8,7 +8,6 @@ import MessageModal from "./modals/messageModal";
 import MSModal from "./modals/msModal";
 import MovePlayableModal from "./modals/movePlayableModal";
 import MultiSoundModal from "./modals/multiSoundModal";
-import NewsModal from "./modals/newsModal";
 import SoundboardModal from "./modals/soundboardModal";
 import SoundModal from "./modals/soundModal";
 import SoundsTransferModal from "./modals/soundsTransferModal";
@@ -18,7 +17,6 @@ import { registerErrorModal } from "./util/errorModal";
 export {
 	Modal,
 	SoundModal,
-	NewsModal,
 	MSModal,
 	MessageModal,
 	ConfirmModal,
@@ -32,7 +30,6 @@ export {
 };
 
 customElements.define("ms-msmodal", MSModal);
-customElements.define("ms-newsmodal", NewsModal);
 customElements.define("ms-soundmodal", SoundModal);
 customElements.define("ms-groupmodal", GroupModal);
 customElements.define("ms-messagemodal", MessageModal);

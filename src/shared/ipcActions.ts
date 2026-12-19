@@ -49,7 +49,6 @@ class ConcreteActions {
 	getInitialSoundboardIndex: (() => Promise<number>) | null = null;
 	sortSoundboard: ((uuid: string) => Promise<void>) | null = null;
 
-	flagChangelogViewed: (() => void) | null = null;
 	installUpdate: (() => void) | null = null;
 	quitApp: (() => void) | null = null;
 	checkUpdate: (() => Promise<UpdaterState>) | null = null;
@@ -66,7 +65,6 @@ class ConcreteActions {
 	/** Resolves once the settings are written; the backend then sends `settingsChanged`. A
 	 * rejection means nothing was saved. */
 	saveSettings: ((settings: OptionalSettings) => Promise<void>) | null = null;
-	shouldShowChangelog: (() => Promise<boolean>) | null = null;
 	executeQuickAction: ((name: ActionName) => Promise<void>) | null = null;
 
 	openRepo: (() => void) | null = null;
@@ -91,7 +89,6 @@ class ConcreteActions {
 	/** Says whether a text field of the window has the focus, so the keys the user types set no hotkey off. */
 	setTextInputActive: ((active: boolean) => void) | ((active: boolean) => Promise<void>) | null = null;
 
-	getNewsHtml: (() => Promise<string>) | null = null;
 	getVersion: (() => Promise<string>) | null = null;
 	/** Says the window handed over what it still held that was not saved, as `flushRequested`
 	 * asked under this number: it may go away now. */

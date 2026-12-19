@@ -12,7 +12,6 @@
 
 import englishCatalog from "../../locales/en.json";
 import russianCatalog from "../../locales/ru.json";
-import newsHtml from "../res/news.html?raw";
 import type { Actions } from "../shared/ipcActions";
 import { actionsKeys } from "../shared/ipcActions";
 import type { Events, EventsMap } from "../shared/ipcEvents";
@@ -105,9 +104,6 @@ export interface MockTransportOptions {
 	/** How long a sound lasts when `setDuration()` said nothing about it. */
 	defaultDurationMs?: number;
 	version?: string;
-	/** The number of the latest changelog; the news open at start while the user has not
-	 * seen it. 0 opens nothing. */
-	latestWithLog?: number;
 	/** Whether the keyboard hook reports the keys of a recording session, as it does when it
 	 * started. Without it the window reads the keys itself. */
 	hookAvailable?: boolean;
@@ -290,7 +286,6 @@ export class MockTransport implements Transport {
 	private readonly playing = new Map<string, MockInstance>();
 	private readonly durations = new Map<string, number>();
 	private readonly defaultDurationMs: number;
-	private readonly latestWithLog: number;
 	private readonly version: string;
 	private recordingSession: string | null = null;
 	private hookAvailable: boolean;
@@ -302,7 +297,6 @@ export class MockTransport implements Transport {
 		this.settingsValue = { ...defaultSettings(), ...options.settings };
 		this.deviceList = clone(options.devices ?? defaultDevices());
 		this.defaultDurationMs = options.defaultDurationMs ?? 4000;
-		this.latestWithLog = options.latestWithLog ?? 0;
 		this.version = options.version ?? "1.0.0";
 		this.hookAvailable = options.hookAvailable ?? true;
 
@@ -534,7 +528,6 @@ export class MockTransport implements Transport {
 			soundboards: this.boards.map(item => clone(item.data)),
 			initialPlayables: board ? this.containerItems(board) : [],
 			currentSoundboardUuid: board?.data.uuid ?? null,
-			shouldShowChangelog: this.settingsValue.latestLogViewed < this.latestWithLog,
 			audioDevices: clone(this.deviceList),
 			playingInstances: [...this.playing.values()].map(instance => ({
 				uuid: instance.leaf.data.uuid, instanceId: instance.instanceId,
@@ -1255,9 +1248,6 @@ export class MockTransport implements Transport {
 				this.captureProgress(container);
 			},
 
-			flagChangelogViewed: () => this.fire("flagChangelogViewed", [], () => {
-				this.settingsValue.latestLogViewed = this.latestWithLog;
-			}),
 			installUpdate: () => undefined,
 			quitApp: () => this.fire("quitApp", [], () => undefined),
 			checkUpdate: async () => {
@@ -1293,10 +1283,6 @@ export class MockTransport implements Transport {
 				}
 				// Told once the settings are written, as the backend does.
 				this.emit("settingsChanged", clone(this.settingsValue));
-			},
-			shouldShowChangelog: async () => {
-				this.check("shouldShowChangelog");
-				return this.settingsValue.latestLogViewed < this.latestWithLog;
 			},
 			executeQuickAction: async name => {
 				this.check("executeQuickAction", [name]);
@@ -1367,10 +1353,6 @@ export class MockTransport implements Transport {
 			}),
 			setTextInputActive: () => undefined,
 
-			getNewsHtml: async () => {
-				this.check("getNewsHtml");
-				return newsHtml;
-			},
 			getVersion: async () => {
 				this.check("getVersion");
 				return this.version;

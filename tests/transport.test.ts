@@ -275,7 +275,7 @@ describe("the transport inside Tauri", () => {
 		const tauri = fakeTauri();
 		const content = {
 			settings: { locale: "en", zoomFactor: 1.5 }, soundboards: [], initialPlayables: [],
-			shouldShowChangelog: false, audioDevices: [], playingInstances: [],
+			audioDevices: [], playingInstances: [],
 		};
 		tauri.invoke.mockResolvedValue(content);
 		const transport = new TauriTransport(tauri.api);
@@ -300,7 +300,7 @@ describe("the transport inside Tauri", () => {
 
 	test("asks again for the first content while the backend is still setting up", async () => {
 		const tauri = fakeTauri();
-		const content = { settings: { locale: "en" }, soundboards: [], initialPlayables: [], shouldShowChangelog: false, audioDevices: [], playingInstances: [] };
+		const content = { settings: { locale: "en" }, soundboards: [], initialPlayables: [], audioDevices: [], playingInstances: [] };
 		tauri.invoke.mockRejectedValueOnce(new Error("state not managed")).mockRejectedValueOnce(new Error("state not managed")).mockResolvedValue(content);
 		const transport = new TauriTransport(tauri.api);
 
