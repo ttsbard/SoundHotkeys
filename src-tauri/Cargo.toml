@@ -1,7 +1,7 @@
 [package]
 license.workspace = true
 name = "soundhotkeys"
-version = "1.0.0"
+version = "1.0.1"
 description = "SoundHotkeys: sounds and groups of sounds on global hotkeys, on two output devices"
 authors = ["Aleksey Efimov"]
 edition.workspace = true

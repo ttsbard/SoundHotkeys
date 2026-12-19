@@ -2302,7 +2302,7 @@ dependencies = [
 
 [[package]]
 name = "ms-audio"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "cpal",
  "log",
@@ -2314,7 +2314,7 @@ dependencies = [
 
 [[package]]
 name = "ms-core"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -2324,7 +2324,7 @@ dependencies = [
 
 [[package]]
 name = "ms-input"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "log",
  "ms-core",
@@ -2335,7 +2335,7 @@ dependencies = [
 
 [[package]]
 name = "ms-library"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "log",
  "ms-core",
@@ -2351,7 +2351,7 @@ dependencies = [
 
 [[package]]
 name = "ms-playback"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "fastrand",
  "ms-core",
@@ -3650,7 +3650,7 @@ dependencies = [
 
 [[package]]
 name = "soundhotkeys"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "base64 0.22.1",
  "chrono",

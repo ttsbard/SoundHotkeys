@@ -297,7 +297,7 @@ export class MockTransport implements Transport {
 		this.settingsValue = { ...defaultSettings(), ...options.settings };
 		this.deviceList = clone(options.devices ?? defaultDevices());
 		this.defaultDurationMs = options.defaultDurationMs ?? 4000;
-		this.version = options.version ?? "1.0.0";
+		this.version = options.version ?? "1.0.1";
 		this.hookAvailable = options.hookAvailable ?? true;
 
 		for (const spec of options.soundboards ?? demoLibrary) this.seedBoard(spec);
