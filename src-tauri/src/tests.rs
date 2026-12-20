@@ -16,7 +16,7 @@ use ms_core::models::{
 use ms_core::playback::{
     AudioDeviceInfo, AudioLaunchItem, DeviceSlot, InstanceId, OutputTargets, PlaybackEvent,
 };
-use ms_core::ports::{AppEvent, AudioBackend, CoreError, EventSink, InputBackend, RecordingSink};
+use ms_core::ports::{AppEvent, AudioBackend, CoreError, EventSink, InputBackend};
 use ms_library::package;
 use ms_library::storage::{new_soundboard, Storage};
 use serde_json::{json, Map, Value};
@@ -154,7 +154,9 @@ impl InputBackend for FakeInput {
 
     fn start_recording(&self) -> Result<KeyRecordingSession, CoreError> {
         self.log.push("input.start_recording");
-        Ok(KeyRecordingSession::tracked("session"))
+        Ok(KeyRecordingSession {
+            session_id: "session".into(),
+        })
     }
 
     fn stop_recording(&self, _session_id: &str) {
@@ -168,18 +170,41 @@ impl InputBackend for FakeInput {
     fn set_text_input_active(&self, _active: bool) {}
 }
 
-/// The hotkeys of the application, which write down what they were given.
+/// The hotkeys of the application, which write down what they were given, and report as
+/// refused what a test set as the unavailable ones.
 struct FakeControl {
     log: Arc<Log>,
+    /// What `update` answers with: the keycodes of the assignments Windows refuses, as a
+    /// test set them.
+    unavailable: Mutex<Vec<Vec<u32>>>,
+}
+
+impl FakeControl {
+    /// Says the registrations to refuse, until said otherwise.
+    fn refuse(&self, keys: &[Vec<u32>]) {
+        *self
+            .unavailable
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = keys.to_vec();
+    }
+
+    /// What it refuses.
+    fn refused(&self) -> Vec<Vec<u32>> {
+        self.unavailable
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
 }
 
 impl InputControl for FakeControl {
-    fn update(&self, settings: &SettingsData, soundboards: &[SoundboardData]) {
+    fn update(&self, settings: &SettingsData, soundboards: &[SoundboardData]) -> Vec<Vec<u32>> {
         self.log.push(format!(
             "control.update {} soundboard(s), keybinds={}",
             soundboards.len(),
             settings.action_is_on(ActionName::ToggleKeybinds)
         ));
+        self.refused()
     }
 
     fn stop(&self) {
@@ -239,6 +264,8 @@ struct Harness {
     receiver: Receiver<Message>,
     ui: Arc<RecordingUi>,
     log: Arc<Log>,
+    /// The hotkeys of the application, typed as the test set them.
+    control: Arc<FakeControl>,
     storage: Storage,
     /// The profile is in a folder of its own, gone when the harness is.
     dir: TempDir,
@@ -282,10 +309,12 @@ impl Harness {
             input,
             backup_blocked,
         );
-        let control: HotkeyControl = Arc::new(FakeControl {
+        let control = Arc::new(FakeControl {
             log: Arc::clone(&log),
+            unavailable: Mutex::new(Vec::new()),
         });
-        let core = Core::new(&app, soundboards, PlaybackStateData::default(), control);
+        let hotkeys: HotkeyControl = control.clone();
+        let core = Core::new(&app, soundboards, PlaybackStateData::default(), hotkeys);
         let ui = Arc::new(RecordingUi::default());
         let mut harness = Self {
             app,
@@ -293,6 +322,7 @@ impl Harness {
             receiver,
             ui,
             log,
+            control,
             storage,
             dir,
         };
@@ -329,6 +359,25 @@ impl Harness {
         let answer = work(&mut self.core);
         self.settle();
         answer
+    }
+
+    /// Says the hotkey registrations to refuse, the way Windows refuses the keys another
+    /// program holds, until said otherwise.
+    fn refuse_hotkeys(&self, keys: &[&[u32]]) {
+        self.control
+            .refuse(&keys.iter().map(|keys| keys.to_vec()).collect::<Vec<_>>());
+    }
+
+    /// The keys of the playable the library holds under `uuid`.
+    fn keys_of(&self, uuid: &str) -> Vec<u32> {
+        tree::node(
+            &self.core.soundboards,
+            &tree::find(&self.core.soundboards, uuid).unwrap(),
+        )
+        .unwrap()
+        .base()
+        .keys
+        .clone()
     }
 }
 
@@ -746,7 +795,7 @@ fn a_soundboard_whose_uuid_is_in_the_library_already_is_refused() {
 
     let error = h.run(|core| core.add_soundboard(extra)).unwrap_err();
 
-    assert!(matches!(error, CoreError::Other(_)));
+    assert_eq!(error.code, "ipc.unknown");
     assert_eq!(
         h.core
             .soundboards
@@ -1077,7 +1126,7 @@ fn an_edit_whose_save_fails_is_undone_and_told_to_no_one() {
     let error = h
         .run(|core| core.edit_playable(&PlayableNode::Sound(edited)))
         .unwrap_err();
-    assert!(matches!(error, CoreError::Io(_)), "{error}");
+    assert_eq!(error.code, "library.saveFailed");
 
     // The soundboards are as they were: the window, the hotkeys and the engine heard nothing.
     assert_eq!(h.core.soundboards, before);
@@ -1105,7 +1154,7 @@ fn an_edit_whose_save_fails_is_undone_and_told_to_no_one() {
     linked.base.name = "renamed board".to_owned();
     linked.linked_folder = Some(folder.path().to_path_buf());
     let error = h.run(|core| core.edit_soundboard(linked)).unwrap_err();
-    assert!(matches!(error, CoreError::Io(_)), "{error}");
+    assert_eq!(error.code, "library.saveFailed");
     assert_eq!(h.core.soundboards, before);
     assert_eq!(h.ui.names(), Vec::<String>::new());
     assert!(h.core.watchers.is_empty());
@@ -3086,6 +3135,7 @@ mod operation_ids {
                 log: _,
                 storage: _,
                 dir,
+                ..
             } = h;
             std::thread::spawn(move || crate::event_loop::run(core, receiver, ui));
             Self { app, dir }
@@ -3262,7 +3312,10 @@ mod operation_ids {
             log: Arc::clone(&log),
         });
         let app = App::new(storage, settings, sender, audio, input, false);
-        let control: HotkeyControl = Arc::new(FakeControl { log });
+        let control: HotkeyControl = Arc::new(FakeControl {
+            log,
+            unavailable: Mutex::new(Vec::new()),
+        });
         let mut core = Core::new(&app, soundboards, playback_state, control);
         core.start();
         let ui = Arc::new(RecordingUi::default());
@@ -3788,109 +3841,15 @@ mod operation_ids {
 // Recording without a hook
 // =====================================================================================
 
-/// The recording reports of a sink, as (uuid, completed, cancelled).
-fn recording_reports(sink: &RecordingSink) -> Vec<(String, bool, bool)> {
-    sink.take_events()
-        .into_iter()
-        .map(|event| match event {
-            AppEvent::KeyRecordingProgress(args) => (args.uuid, args.completed, args.cancelled),
-            other => panic!("only recording reports are made here, not {}", other.name()),
-        })
-        .collect()
-}
-
 #[test]
-fn without_a_hook_a_session_is_handed_out_that_the_window_reads_the_keys_of() {
-    let sink = Arc::new(RecordingSink::new());
-    let input = DeadInput::new(sink.clone());
-
-    // No hook: no push to talk, but a session all the same, under an id of its own, and with
-    // it said that no key will be reported for it.
+fn window_recording_needs_no_native_keyboard_events() {
+    let input = DeadInput;
     assert!(input.hold_ptt(&[29]).is_err());
-    let session = input
-        .start_recording()
-        .expect("a session starts without a hook");
-    assert!(!session.hook_available);
-    assert!(
-        uuid::Uuid::parse_str(&session.session_id).is_ok_and(|uuid| uuid.get_version_num() == 4),
-        "the id is a random UUID, like `randomUUID()`"
-    );
-    let session_id = session.session_id.clone();
-    assert_eq!(
-        serde_json::to_value(&session).unwrap(),
-        json!({ "sessionId": session_id, "hookAvailable": false })
-    );
-    assert!(
-        recording_reports(&sink).is_empty(),
-        "no key is ever reported"
-    );
-
-    // Ended by its id, the session reports itself as given up once; nothing ends it again.
-    input.stop_recording(&session_id);
-    assert_eq!(
-        recording_reports(&sink),
-        [(session_id.clone(), false, true)]
-    );
-    input.stop_recording(&session_id);
+    let first = input.start_recording().unwrap();
+    let next = input.start_recording().unwrap();
+    assert_ne!(first, next);
+    input.stop_recording(&first.session_id);
     input.stop_all_recording();
-    assert!(recording_reports(&sink).is_empty());
-}
-
-#[test]
-fn without_a_hook_every_session_is_given_up_exactly_once_however_it_ends() {
-    // One session ended by a stop, one by the window losing the focus, one replaced by the
-    // next: each has its one final report, and the id of a session that is over ends nothing.
-    let sink = Arc::new(RecordingSink::new());
-    let input = DeadInput::new(sink.clone());
-
-    let stopped = input.start_recording().unwrap().session_id;
-    input.stop_recording(&stopped);
-    assert_eq!(recording_reports(&sink), [(stopped.clone(), false, true)]);
-
-    let unfocused = input.start_recording().unwrap().session_id;
-    input.stop_all_recording();
-    input.stop_all_recording();
-    assert_eq!(recording_reports(&sink), [(unfocused, false, true)]);
-
-    let replaced = input.start_recording().unwrap().session_id;
-    input.stop_recording("no such session");
-    assert!(recording_reports(&sink).is_empty());
-
-    let over_it = input.start_recording().unwrap().session_id;
-    assert_eq!(recording_reports(&sink), [(replaced, false, true)]);
-    input.stop_recording(&over_it);
-    assert_eq!(recording_reports(&sink), [(over_it, false, true)]);
-}
-
-#[test]
-fn a_session_without_a_hook_reports_its_end_to_the_window() {
-    // What the application starts with when Windows does not take the hook: the engine is one
-    // without it, and what it reports travels like any event of an engine.
-    let mut h = Harness::new();
-    h.app
-        .set_input(Arc::new(DeadInput::new(Arc::new(ChannelSink(
-            h.app.channel(),
-        )))));
-
-    let session = h.app.input().start_recording().expect("a session starts");
-    assert!(!session.hook_available);
-    let session_id = session.session_id;
-    h.settle();
-    assert!(h.ui.take().is_empty(), "no key is reported without a hook");
-
-    // The window loses the focus: the session is given up, and the window hears of it once.
-    h.app.input().stop_all_recording();
-    h.settle();
-    assert_eq!(
-        h.ui.take(),
-        vec![(
-            "keyRecordingProgress".to_owned(),
-            json!({ "uuid": session_id, "combination": [], "completed": false, "cancelled": true })
-        )]
-    );
-    h.app.input().stop_all_recording();
-    h.settle();
-    assert!(h.ui.take().is_empty());
 }
 
 // =====================================================================================
@@ -4099,3 +4058,204 @@ fn a_refused_save_of_the_profile_rolls_the_transfer_back() {
     // Nothing of the settings was touched either: what the memory held is what it holds.
     assert_eq!(h.core.settings().sounds_location, old.path());
 }
+
+// =====================================================================================
+// The hotkeys: what a combination is taken by, what Windows refuses, and the retry
+// =====================================================================================
+
+/// A playable whose keys are `keys`, for the tests of the hotkeys.
+fn keyed(name: &str, keys: &[u32]) -> PlayableNode {
+    let mut node = sound(name);
+    node.base_mut().keys = keys.to_vec();
+    node
+}
+
+#[test]
+fn a_combination_another_sound_holds_refuses_the_edit_and_names_the_owner() {
+    let mut h = Harness::with(vec![board(
+        "board",
+        vec![keyed("holder", &[29, 37]), sound("b")],
+    )]);
+    h.storage.save_soundboards(&h.core.soundboards).unwrap();
+    let mut edited = h.core.soundboards[0].children[1].clone();
+    edited.base_mut().keys = vec![29, 37];
+
+    let error = h.run(|core| core.edit_playable(&edited)).unwrap_err();
+
+    assert_eq!(error.code, error_code::HOTKEY_CONFLICT);
+    assert!(!error.retryable);
+    // The owner is named, with the section it sits in.
+    assert!(error.message.contains("holder"), "{}", error.message);
+    assert!(error.message.contains("board"), "{}", error.message);
+    // Nothing was written, and the window hears nothing of an edit that did not happen.
+    assert_eq!(h.keys_of("b"), Vec::<u32>::new());
+    let saved = h.storage.load_soundboards().unwrap().soundboards;
+    assert_eq!(saved[0].children[1].base().keys, Vec::<u32>::new());
+    assert!(!h.ui.names().iter().any(|name| name == "playableChanged"));
+}
+
+#[test]
+fn a_sound_is_refused_whatever_codes_hold_its_chord() {
+    // The holder keeps the numpad End an older version saved it under; the edit brings the
+    // dedicated End key. One virtual-key code to the registration, so one assignment only.
+    let mut h = Harness::with(vec![board(
+        "board",
+        vec![keyed("end", &[61007]), sound("b")],
+    )]);
+    let mut edited = h.core.soundboards[0].children[1].clone();
+    edited.base_mut().keys = vec![207];
+
+    let error = h.run(|core| core.edit_playable(&edited)).unwrap_err();
+
+    assert_eq!(error.code, error_code::HOTKEY_CONFLICT);
+    assert!(error.message.contains("end"), "{}", error.message);
+    assert_eq!(h.keys_of("b"), Vec::<u32>::new());
+
+    // The other way round too: what the new recording saves blocks the old code.
+    let mut holder = h.core.soundboards[0].children[0].clone();
+    holder.base_mut().keys = vec![207];
+    h.run(|core| core.edit_playable(&holder)).unwrap();
+    let mut edited = h.core.soundboards[0].children[1].clone();
+    edited.base_mut().keys = vec![61007];
+    let error = h.run(|core| core.edit_playable(&edited)).unwrap_err();
+    assert_eq!(error.code, error_code::HOTKEY_CONFLICT);
+}
+
+#[test]
+fn a_sound_may_keep_its_own_combination() {
+    let mut h = Harness::with(vec![board(
+        "board",
+        vec![keyed("a", &[29, 37]), sound("b")],
+    )]);
+    let mut edited = h.core.soundboards[0].children[0].clone();
+    edited.base_mut().name = "renamed".to_owned();
+
+    h.run(|core| core.edit_playable(&edited)).unwrap();
+
+    // The combination was its own claim, and nobody else holds it: the rename went
+    // through, the keys with it.
+    assert_eq!(h.keys_of("a"), [29, 37]);
+    assert_eq!(h.core.soundboards[0].children[0].base().name, "renamed");
+}
+
+#[test]
+fn a_group_is_refused_the_combination_its_own_sound_holds() {
+    let mut h = Harness::with(vec![board(
+        "board",
+        vec![group(
+            "g",
+            GroupMode::Sequence,
+            vec![keyed("c", &[29, 37]), sound("d")],
+        )],
+    )]);
+    let mut edited = h.core.soundboards[0].children[0].clone();
+    edited.base_mut().keys = vec![29, 37];
+
+    let error = h.run(|core| core.edit_playable(&edited)).unwrap_err();
+
+    // What sits inside the claim is not part of it: the sound of the group holds the
+    // combination, and the sound is named.
+    assert_eq!(error.code, error_code::HOTKEY_CONFLICT);
+    assert!(error.message.contains("c"), "{}", error.message);
+}
+
+#[test]
+fn a_combination_a_quick_action_holds_refuses_the_sound() {
+    let mut h = Harness::with(vec![board("board", vec![sound("a"), sound("b")])]);
+    h.run(|core| {
+        core.edit_settings(|settings| {
+            settings
+                .quick_action_keys
+                .insert(ActionName::StopSounds, vec![29, 57]);
+        });
+    });
+    let mut edited = h.core.soundboards[0].children[0].clone();
+    edited.base_mut().keys = vec![29, 57];
+
+    let error = h.run(|core| core.edit_playable(&edited)).unwrap_err();
+
+    assert_eq!(error.code, error_code::HOTKEY_CONFLICT);
+    assert!(error.message.contains("stopSounds"), "{}", error.message);
+    // Nothing moved: the sound is as it was, and the action keeps its keys.
+    assert_eq!(h.keys_of("a"), Vec::<u32>::new());
+    assert_eq!(
+        h.core
+            .settings()
+            .quick_action_keys
+            .get(&ActionName::StopSounds),
+        Some(&vec![29, 57])
+    );
+}
+
+#[test]
+fn a_quick_action_windows_refuses_is_taken_back_without_a_write() {
+    let mut h = Harness::with(vec![board("board", vec![sound("a"), sound("b")])]);
+    h.refuse_hotkeys(&[&[29, 41]]);
+
+    let error = h
+        .run(|core| {
+            core.save_settings(draft(&[(
+                "quickActionKeys",
+                json!({"stopSounds": [29, 41]}),
+            )]))
+        })
+        .unwrap_err();
+
+    assert_eq!(error.code, error_code::HOTKEY_UNAVAILABLE);
+    assert!(error.retryable, "asking again may make it");
+    // The registration was tried before anything was written: the settings are as they
+    // were, in memory and on the disk.
+    assert!(!h
+        .core
+        .settings()
+        .quick_action_keys
+        .contains_key(&ActionName::StopSounds));
+    let saved = h.storage.load_settings().unwrap();
+    assert!(!saved
+        .quick_action_keys
+        .contains_key(&ActionName::StopSounds));
+    // The refusal is what the window is told of as unavailable.
+    assert_eq!(h.core.unavailable_hotkeys(), [vec![29, 41]]);
+}
+
+#[test]
+fn retry_hotkeys_asks_again_and_says_what_still_refuses() {
+    let mut h = Harness::new();
+    h.refuse_hotkeys(&[&[29, 42]]);
+
+    h.run(|core| {
+        let refused = core.retry_hotkeys();
+        assert_eq!(refused, [vec![29, 42]]);
+        assert_eq!(core.unavailable_hotkeys(), [vec![29, 42]]);
+    });
+
+    // The program that held the keys let go of them: nothing is unavailable any more.
+    h.refuse_hotkeys(&[]);
+    h.run(|core| assert!(core.retry_hotkeys().is_empty()));
+    assert!(h.core.unavailable_hotkeys().is_empty());
+}
+
+#[test]
+fn the_end_of_a_recording_asks_for_the_registrations_again() {
+    let mut h = Harness::new();
+    h.refuse_hotkeys(&[&[79]]);
+    h.log.clear();
+
+    // What a recorder that gave its session up, and a window that lost the focus, both
+    // ask for: the restore of the registrations, and what Windows refused said from the
+    // core thread.
+    crate::commands::input::refresh_registrations(&h.app);
+    h.settle();
+
+    assert!(
+        h.log
+            .lines()
+            .iter()
+            .any(|line| line.starts_with("control.update")),
+        "the registrations were asked for"
+    );
+    assert_eq!(h.core.unavailable_hotkeys(), [vec![79]]);
+}
+
+#[path = "hotkey_profile_tests.rs"]
+mod hotkey_profile_tests;

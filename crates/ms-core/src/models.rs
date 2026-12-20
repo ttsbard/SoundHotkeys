@@ -922,73 +922,19 @@ pub struct ContainerSortedArgs {
     pub items_uuids: Vec<String>,
 }
 
-/// The keys pressed so far in a running key recording session (`KeyRecordingArgs`): what is
-/// down while the session runs, and the one report that ends it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct KeyRecordingArgs {
-    /// The id of the recording session.
-    pub uuid: String,
-    /// The keys of the recording: what is down while the session runs and what the first
-    /// release latched once the keys came back up (`completed`). Empty when the session was
-    /// given up (`cancelled`).
-    pub combination: Vec<u32>,
-    /// Whether this is the final report of a session that recorded its keys: the port ends a
-    /// session by itself once every key of the recording has come back up.
-    #[serde(default)]
-    pub completed: bool,
-    /// Whether this is the final report of a session that was given up instead, keeping
-    /// nothing: an Escape went down under it, or it was stopped — by its recorder, by a window
-    /// that lost the focus or went away, or by a session that started over it.
-    #[serde(default)]
-    pub cancelled: bool,
-}
-
-impl KeyRecordingArgs {
-    /// Whether this report ends the session. A session has exactly one such report, completed
-    /// or cancelled, and reports nothing after it.
-    pub fn is_end(&self) -> bool {
-        self.completed || self.cancelled
-    }
-
-    /// The final report of the session `uuid`, which was given up: it keeps nothing.
-    pub fn given_up(uuid: &str) -> Self {
-        Self {
-            uuid: uuid.to_owned(),
-            combination: Vec::new(),
-            completed: false,
-            cancelled: true,
-        }
-    }
-}
-
 /// A key recording session as the input engine started it: what `start_key_recording_session`
 /// answers the window.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KeyRecordingSession {
-    /// The id of the session: what its `keyRecordingProgress` events carry, and what ends it.
     pub session_id: String,
-    /// Whether the keyboard hook reports the keys of the session. Without a hook no key is
-    /// reported: the window reads them off its own keyboard events, and ends the session by
-    /// its id all the same.
-    pub hook_available: bool,
 }
 
 impl KeyRecordingSession {
-    /// A session the keyboard hook reports the keys of.
-    pub fn tracked(session_id: impl Into<String>) -> Self {
-        Self {
-            session_id: session_id.into(),
-            hook_available: true,
-        }
-    }
-
-    /// A session no hook reports, under a fresh id of its own.
+    /// A fresh token keeps a late stop from ending a newer session.
     pub fn untracked() -> Self {
         Self {
             session_id: new_uuid(),
-            hook_available: false,
         }
     }
 }
@@ -1636,6 +1582,42 @@ mod tests {
     }
 
     #[test]
+    fn saved_keys_are_kept_as_they_are() {
+        // The keys of a profile go round the read and the write untouched: the numpad End
+        // an older version saved (61007) is never rewritten as the 79 of the digit the same
+        // key records as now, a code the key table does not know is not dropped, and a
+        // single old F-key stands.
+        let keys = [61007, 60000, 59];
+        let node: PlayableNode = serde_json::from_value(json!({
+            "uuid": "s", "name": "Boom", "volume": 1, "keys": keys, "path": "C:/audio/boom.mp3"
+        }))
+        .unwrap();
+        assert_eq!(node.keys(), keys);
+
+        let written = serde_json::to_value(&node).unwrap();
+        assert_eq!(written["keys"], json!(keys));
+        let back: PlayableNode = serde_json::from_value(written).unwrap();
+        assert_eq!(back, node);
+
+        // The keys of a quick action are kept the same way.
+        let settings: SettingsData = serde_json::from_value(json!({
+            "quickActionKeys": { "stopSounds": [61007], "toggleKeybinds": [60000, 59] }
+        }))
+        .unwrap();
+        assert_eq!(settings.quick_action_keys[&ActionName::StopSounds], [61007]);
+        assert_eq!(
+            settings.quick_action_keys[&ActionName::ToggleKeybinds],
+            [60000, 59]
+        );
+        let written = serde_json::to_value(&settings).unwrap();
+        assert_eq!(written["quickActionKeys"]["stopSounds"], json!([61007]));
+        assert_eq!(
+            written["quickActionKeys"]["toggleKeybinds"],
+            json!([60000, 59])
+        );
+    }
+
+    #[test]
     fn settings_round_trip_from_the_saved_format() {
         let settings: SettingsData = serde_json::from_str(SETTINGS_JSON).unwrap();
         assert_eq!(
@@ -2273,67 +2255,15 @@ mod tests {
     }
 
     #[test]
-    fn a_recording_report_ends_its_session_one_way_or_the_other() {
-        let report = |completed, cancelled| KeyRecordingArgs {
-            uuid: "session".to_owned(),
-            combination: vec![42],
-            completed,
-            cancelled,
-        };
-        assert!(
-            !report(false, false).is_end(),
-            "a report while the session runs"
-        );
-        assert!(
-            report(true, false).is_end(),
-            "every key of the recording came back up"
-        );
-        assert!(report(false, true).is_end(), "the session was given up");
-
-        // What the window reads.
-        let given_up = serde_json::to_value(report(false, true)).unwrap();
-        assert_eq!(
-            given_up,
-            json!({ "uuid": "session", "combination": [42], "completed": false, "cancelled": true })
-        );
-
-        // A report from before the outcomes were written down ends nothing.
-        let old: KeyRecordingArgs =
-            serde_json::from_value(json!({ "uuid": "session", "combination": [42] })).unwrap();
-        assert!(!old.is_end());
-
-        // The final report of a session that was given up keeps nothing.
-        let given_up = KeyRecordingArgs::given_up("session");
-        assert_eq!(given_up.uuid, "session");
-        assert!(given_up.combination.is_empty());
-        assert!(given_up.cancelled && given_up.is_end());
-    }
-
-    #[test]
-    fn a_session_says_whether_the_hook_reports_its_keys() {
-        let tracked = KeyRecordingSession::tracked("session");
-        assert!(tracked.hook_available);
-        assert_eq!(
-            serde_json::to_value(&tracked).unwrap(),
-            json!({ "sessionId": "session", "hookAvailable": true })
-        );
-
-        // A session no hook reports has an id of its own, a random UUID like any other.
-        let untracked = KeyRecordingSession::untracked();
-        assert!(!untracked.hook_available);
-        let session_id = untracked.session_id.clone();
-        assert!(
-            Uuid::parse_str(&session_id).is_ok_and(|uuid| uuid.get_version_num() == 4),
-            "the id is a random UUID, like `randomUUID()`"
-        );
+    fn recording_sessions_only_expose_a_unique_token() {
+        let session = KeyRecordingSession::untracked();
         assert_ne!(
-            KeyRecordingSession::untracked().session_id,
-            session_id,
-            "no two sessions share an id"
+            session.session_id,
+            KeyRecordingSession::untracked().session_id
         );
         assert_eq!(
-            serde_json::to_value(&untracked).unwrap(),
-            json!({ "sessionId": session_id, "hookAvailable": false })
+            serde_json::to_value(&session).unwrap(),
+            json!({ "sessionId": session.session_id })
         );
     }
 }

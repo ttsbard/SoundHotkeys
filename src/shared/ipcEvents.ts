@@ -2,7 +2,6 @@ import { ExposedEvent } from "./events";
 import {
 	ContainerSortedArgs,
 	IPlayArgs,
-	KeyRecordingArgs,
 	NonOptional,
 	PlayablesAddedArgs,
 	SoundboardAddedArgs,
@@ -30,7 +29,6 @@ class ConcreteEvents {
 	containerSorted: ExposedEvent<ContainerSortedArgs> | null = null;
 	windowStateChanged: ExposedEvent<WindowState> | null = null;
 	windowFocusChanged: ExposedEvent<boolean> | null = null;
-	keyRecordingProgress: ExposedEvent<KeyRecordingArgs> | null = null;
 	currentSoundboardChanged: ExposedEvent<ISoundboardData> | null = null;
 	zoomFactorChanged: ExposedEvent<number> | null = null;
 	/** The window is about to go away, to the tray or with the application: what it still

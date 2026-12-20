@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use crate::commands::{on_blocking, on_core, on_core_result};
+use crate::hotkey_conflicts::{self, HotkeyClaim};
 use crate::ipc::CommandError;
 use crate::native::name_is_before;
 use crate::paths;
@@ -261,6 +262,31 @@ impl Core {
             .partition(|sound| is_package(&sound.path))
     }
 
+    /// Validate new sound shortcuts before staging files and again on commit, since
+    /// another command may have claimed one during the import.
+    pub(crate) fn check_sound_keys(&self, sounds: &[SoundData]) -> Result<(), CommandError> {
+        let settings = self.settings();
+        let mut batch = std::collections::BTreeMap::new();
+        for sound in sounds.iter().filter(|sound| !sound.base.keys.is_empty()) {
+            let keys = &sound.base.keys;
+            hotkey_conflicts::validate_new_hotkey(keys)?;
+            let claim = HotkeyClaim::Playable(sound.base.uuid.clone());
+            if let Some(owner) =
+                hotkey_conflicts::find_conflict(&settings, &self.soundboards, &claim, keys)
+            {
+                return Err(hotkey_conflicts::conflict_error(keys, &owner));
+            }
+            if let Some(previous) = batch.insert(ms_input::chord(keys), &sound.base.name) {
+                return Err(CommandError::new(
+                    crate::ipc::error_code::HOTKEY_CONFLICT,
+                    previous.clone(),
+                    false,
+                ));
+            }
+        }
+        Ok(())
+    }
+
     /// Looks an import up before any file is touched: a destination given by uuid must exist
     /// before any file is moved. An import without one gets a soundboard of its own, but only
     /// once something was imported: a failed import must not leave an empty soundboard behind.
@@ -335,6 +361,7 @@ impl Core {
             });
         }
 
+        self.check_sound_keys(&sounds)?;
         let mut draft = self.soundboards.clone();
         let first_unpacked = draft.len();
         draft.extend(unpacked);
@@ -382,7 +409,11 @@ impl Core {
         // What the window is told once the change is the core's: each sound where it went.
         let mut added = Vec::new();
         let mut index = start_index.unwrap_or(usize::MAX);
+        let mut assigned = Vec::new();
         for sound in sounds {
+            if !sound.base.keys.is_empty() {
+                assigned.push(sound.base.keys.clone());
+            }
             let position = tree::insert(
                 &mut draft,
                 &target,
@@ -405,6 +436,16 @@ impl Core {
         // An edit never brings a duplicate UUID into a library that has none: the import is
         // refused before anything changed and before any source file goes.
         self.verify_draft(&draft)?;
+        if !assigned.is_empty() {
+            let unavailable = self.control.update(&self.settings(), &draft);
+            if let Some(keys) = assigned
+                .iter()
+                .find(|keys| hotkey_conflicts::is_unavailable(&unavailable, keys))
+            {
+                self.refresh_registrations();
+                return Err(hotkey_conflicts::unavailable_error(keys));
+            }
+        }
         self.soundboards = draft;
         for index in &new_boards {
             self.announce_soundboard(*index, false);
@@ -526,34 +567,83 @@ impl Core {
         Ok(())
     }
 
-    /// `editPlayable`: the fields of the form replace the playable's; the children stay.
-    pub fn edit_playable(&mut self, data: &PlayableNode) -> Result<(), CoreError> {
-        let place = self.place_of(data.uuid(), "playable")?;
-        let not_found = || CoreError::NotFound(format!("playable {}", data.uuid()));
-        self.commit_library_mutation(|draft| {
-            let Some(current) = tree::node_mut(draft, &place) else {
-                return Err(not_found());
-            };
-            match (&mut *current, data) {
-                (PlayableNode::Sound(sound), PlayableNode::Sound(new)) => {
-                    sound.base.name = new.base.name.clone();
-                    sound.base.volume = new.base.volume;
-                    sound.base.keys = new.base.keys.clone();
-                    sound.path = new.path.clone();
+    /// Test changed bindings on the registration thread before publishing or writing the
+    /// draft. Restore the entire previous view on either registration or storage failure.
+    fn commit_binding<T>(
+        &mut self,
+        keys: &[u32],
+        previous: &[u32],
+        claim: HotkeyClaim,
+        change: impl FnOnce(&mut Vec<SoundboardData>) -> Result<T, CoreError>,
+    ) -> Result<T, CommandError> {
+        if keys.is_empty() || keys == previous {
+            return self.commit_library_mutation(change).map_err(edit_failed);
+        }
+        let settings = self.settings();
+        hotkey_conflicts::validate_new_hotkey(keys)?;
+        if let Some(owner) =
+            hotkey_conflicts::find_conflict(&settings, &self.soundboards, &claim, keys)
+        {
+            return Err(hotkey_conflicts::conflict_error(keys, &owner));
+        }
+        let mut draft = self.soundboards.clone();
+        let value = change(&mut draft).map_err(edit_failed)?;
+        self.verify_draft(&draft)?;
+        let unavailable = self.control.update(&settings, &draft);
+        if hotkey_conflicts::is_unavailable(&unavailable, keys) {
+            self.refresh_registrations();
+            return Err(hotkey_conflicts::unavailable_error(keys));
+        }
+        let result = self.commit_library_mutation(|boards| {
+            *boards = draft;
+            Ok(value)
+        });
+        if result.is_err() {
+            self.refresh_registrations();
+        }
+        result.map_err(edit_failed)
+    }
+
+    pub fn edit_playable(&mut self, data: &PlayableNode) -> Result<(), CommandError> {
+        let place = self
+            .place_of(data.uuid(), "playable")
+            .map_err(edit_failed)?;
+        let not_found = || CommandError::not_found(format!("playable {}", data.uuid()));
+        let previous = tree::node(&self.soundboards, &place)
+            .ok_or_else(not_found)?
+            .base()
+            .keys
+            .clone();
+        let uuid = data.uuid().to_owned();
+        self.commit_binding(
+            data.keys(),
+            &previous,
+            HotkeyClaim::Playable(uuid.clone()),
+            |draft| {
+                let Some(current) = tree::node_mut(draft, &place) else {
+                    return Err(CoreError::NotFound(format!("playable {uuid}")));
+                };
+                match (&mut *current, data) {
+                    (PlayableNode::Sound(sound), PlayableNode::Sound(new)) => {
+                        sound.base.name = new.base.name.clone();
+                        sound.base.volume = new.base.volume;
+                        sound.base.keys.clone_from(&new.base.keys);
+                        sound.path = new.path.clone();
+                    }
+                    (PlayableNode::Group(group), PlayableNode::Group(new)) => {
+                        group.base.name = new.base.name.clone();
+                        group.base.volume = new.base.volume;
+                        group.base.keys.clone_from(&new.base.keys);
+                        group.busy_policy = new.busy_policy;
+                        // Only a mode change clears the progress; a rename or a volume change
+                        // keeps it. The engine's is the progress: it is brought in line right after.
+                        group.mode = new.mode;
+                    }
+                    _ => return Err(CoreError::NotFound(format!("playable {uuid}"))),
                 }
-                (PlayableNode::Group(group), PlayableNode::Group(new)) => {
-                    group.base.name = new.base.name.clone();
-                    group.base.volume = new.base.volume;
-                    group.base.keys = new.base.keys.clone();
-                    group.busy_policy = new.busy_policy;
-                    // Only a mode change clears the progress; a rename or a volume change
-                    // keeps it. The engine's is the progress: it is brought in line right after.
-                    group.mode = new.mode;
-                }
-                _ => return Err(not_found()),
-            }
-            Ok(())
-        })?;
+                Ok(())
+            },
+        )?;
         let playable = tree::node(&self.soundboards, &place).ok_or_else(not_found)?;
         // The edited model state is authoritative: the form can carry a progress snapshot from
         // when the editor was opened.
@@ -1005,14 +1095,14 @@ impl Core {
     /// A soundboard received from the window holds no playables: it starts empty, and its
     /// linked folder fills it. One whose uuid is in the library already is refused: a command
     /// that arrives twice must not put it there twice.
-    pub fn add_soundboard(&mut self, data: SoundboardData) -> Result<(), CoreError> {
+    pub fn add_soundboard(&mut self, data: SoundboardData) -> Result<(), CommandError> {
         let uuid = &data.base.uuid;
         if self
             .soundboards
             .iter()
             .any(|board| board.base.uuid == *uuid)
         {
-            return Err(CoreError::Other(format!(
+            return Err(CommandError::unknown(format!(
                 "A soundboard with the uuid {uuid} is in the library already"
             )));
         }
@@ -1022,29 +1112,41 @@ impl Core {
             children: Vec::new(),
         };
         sync_linked_folder(&mut board);
-        let index = self.commit_library_mutation(|draft| {
-            draft.push(board);
-            Ok(draft.len() - 1)
-        })?;
+        let index = self.commit_binding(
+            &board.base.keys.clone(),
+            &[],
+            HotkeyClaim::Soundboard(board.base.uuid.clone()),
+            |draft| {
+                draft.push(board);
+                Ok(draft.len() - 1)
+            },
+        )?;
 
         self.announce_soundboard(index, false);
         Ok(())
     }
 
-    /// `editSoundboard`: the linked folder is followed before the window hears of it.
-    pub fn edit_soundboard(&mut self, data: SoundboardData) -> Result<(), CoreError> {
-        let index = self.soundboard_index(&data.base.uuid)?;
+    /// Sync the linked folder before announcing the saved board.
+    pub fn edit_soundboard(&mut self, data: SoundboardData) -> Result<(), CommandError> {
+        let index = self
+            .soundboard_index(&data.base.uuid)
+            .map_err(edit_failed)?;
         let is_current = index == self.current_index();
-        self.commit_library_mutation(|draft| {
-            let board = &mut draft[index];
-            board.base.name = data.base.name;
-            board.base.volume = data.base.volume;
-            board.base.keys = data.base.keys;
-            board.linked_folder = data.linked_folder;
-            sync_linked_folder(board);
-            Ok(())
-        })?;
-
+        let previous = self.soundboards[index].base.keys.clone();
+        self.commit_binding(
+            &data.base.keys,
+            &previous,
+            HotkeyClaim::Soundboard(data.base.uuid.clone()),
+            |draft| {
+                let board = &mut draft[index];
+                board.base.name = data.base.name;
+                board.base.volume = data.base.volume;
+                board.base.keys.clone_from(&data.base.keys);
+                board.linked_folder = data.linked_folder;
+                sync_linked_folder(board);
+                Ok(())
+            },
+        )?;
         let board = self
             .board_data(index)
             .ok_or_else(|| CoreError::NotFound("Soundboard".to_owned()))?;
@@ -1210,7 +1312,7 @@ impl Core {
         }
         let changed = self.select_soundboard(index);
         // The hotkeys play the sounds of the current soundboard.
-        self.control.update(&self.settings(), &self.soundboards);
+        self.refresh_registrations();
         if changed {
             self.save_library()?;
         }
@@ -1355,10 +1457,7 @@ pub async fn edit_playable(
     state: State<'_, AppState>,
     data: PlayableNode,
 ) -> Result<(), CommandError> {
-    on_core_result(&state.0, move |core| {
-        core.edit_playable(&data).map_err(edit_failed)
-    })
-    .await
+    on_core_result(&state.0, move |core| core.edit_playable(&data)).await
 }
 
 #[tauri::command]
@@ -1520,10 +1619,7 @@ pub async fn add_soundboard(
     state: State<'_, AppState>,
     soundboard: SoundboardData,
 ) -> Result<(), CommandError> {
-    on_core_result(&state.0, move |core| {
-        core.add_soundboard(soundboard).map_err(edit_failed)
-    })
-    .await
+    on_core_result(&state.0, move |core| core.add_soundboard(soundboard)).await
 }
 
 #[tauri::command]
@@ -1555,10 +1651,7 @@ pub async fn edit_soundboard(
     state: State<'_, AppState>,
     soundboard: SoundboardData,
 ) -> Result<(), CommandError> {
-    on_core_result(&state.0, move |core| {
-        core.edit_soundboard(soundboard).map_err(edit_failed)
-    })
-    .await
+    on_core_result(&state.0, move |core| core.edit_soundboard(soundboard)).await
 }
 #[tauri::command]
 pub fn set_current_soundboard(state: State<'_, AppState>, uuid: String) {

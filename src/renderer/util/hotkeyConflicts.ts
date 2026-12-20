@@ -1,25 +1,8 @@
-/**
- * Hotkeys recorded over one that is taken already: what a
- * recorded combination runs into, and what becomes of the bindings it runs into.
- *
- * The editors (`SoundModal`, `GroupModal`, `SoundboardModal`) and the settings form ask for
- * the conflicts when a recording ends, and let the user keep both bindings, reassign the ones
- * that are taken, or give the recording up. Nothing outside the form changes until the form
- * saves: the bindings a "Reassign" named are held by the form as pending reassignments, and
- * are cleared only once the form's own save has gone through. The settings form has no save
- * apart from its changes, each written as it is made (`settingsQueue.ts`): there they are
- * cleared once the write that took the recording in has gone through.
- */
-
 import { t } from "../../i18n";
 import Keys from "../../shared/keys";
-import { IBaseData, ISettingsData } from "../../shared/models/dataInterfaces";
-import { actionKeys, actionMessageKeys, actionNames, type ActionName } from "../../shared/quickActions";
+import { IBaseData } from "../../shared/models/dataInterfaces";
+import { actionState, actionKeys, actionMessageKeys, actionNames, type ActionName } from "../../shared/quickActions";
 
-/** A binding a recorded combination runs into. It says what to clear when the form saves, and
- * what the conflict dialog names: what is bound, and where it sits (the soundboard that holds
- * a sound or a group; nothing for a soundboard, "Settings" for a quick action, said by the
- * dialog itself). */
 export type HotkeyOwner =
 	| { kind: "playable", uuid: string, name: string, where: string }
 	| { kind: "soundboard", uuid: string, name: string }
@@ -42,9 +25,11 @@ export async function findHotkeyConflicts(
 	draftQuickActionKeys?: Partial<Record<ActionName, number[]>>,
 ): Promise<HotkeyOwner[]> {
 	if (keys.length === 0) return [];
+	const settings = await window.actions.getSettings();
+	const enabled = actionState(settings, "toggleKeybinds");
 	const owners: HotkeyOwner[] = [];
 
-	for (const soundboard of await window.actions.getSoundboards()) {
+	for (const soundboard of enabled ? await window.actions.getSoundboards() : []) {
 		if (exclude.kind !== "soundboard" || exclude.uuid !== soundboard.uuid) {
 			if (takes(keys, soundboard.keys)) {
 				owners.push({ kind: "soundboard", uuid: soundboard.uuid, name: soundboard.name });
@@ -53,8 +38,9 @@ export async function findHotkeyConflicts(
 		owners.push(...await conflictsInside(soundboard, keys, exclude));
 	}
 
-	const saved = draftQuickActionKeys ?? (await window.actions.getSettings()).quickActionKeys;
+	const saved = draftQuickActionKeys ?? settings.quickActionKeys;
 	for (const action of actionNames) {
+		if (!enabled && action !== "toggleKeybinds") continue;
 		if (exclude.kind === "quickAction" && exclude.action === action) continue;
 		if (takes(keys, actionKeys({ quickActionKeys: saved }, action))) {
 			owners.push({ kind: "quickAction", action, name: t(actionMessageKeys[action]) });
@@ -91,32 +77,4 @@ async function conflictsInside(
 		if (data.isGroup) queue.push(...(await window.actions.getContainerItems(data.uuid)).map(item => item.data));
 	}
 	return owners;
-}
-
-/** Empties the keys of everything a "Reassign" named, once the form around the recorder has
- * saved its own change. The binding is read again before it is cleared: what the user changed
- * elsewhere meanwhile is kept. Fails with the first binding that could not be cleared, and
- * leaves the rest; the form says so. */
-export async function applyReassignments(reassignments: readonly HotkeyOwner[]): Promise<void> {
-	for (const owner of reassignments) {
-		if (owner.kind === "playable") {
-			const playable = await window.actions.getPlayable(owner.uuid);
-			if (playable && playable.data.keys.length > 0) {
-				const data = { ...playable.data, keys: [] };
-				await window.actions.editPlayable(data);
-			}
-		} else if (owner.kind === "soundboard") {
-			const soundboard = await window.actions.getSoundboard(owner.uuid);
-			if (soundboard.soundboard.keys.length > 0) {
-				await window.actions.editSoundboard({ ...soundboard.soundboard, keys: [] });
-			}
-		} else {
-			const settings: ISettingsData = await window.actions.getSettings();
-			if (actionKeys(settings, owner.action).length > 0) {
-				await window.actions.saveSettings({
-					quickActionKeys: { ...settings.quickActionKeys, [owner.action]: [] },
-				});
-			}
-		}
-	}
 }

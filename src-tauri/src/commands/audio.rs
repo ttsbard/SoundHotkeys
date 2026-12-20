@@ -59,6 +59,9 @@ impl Core {
                 }
             }
             toggle => {
+                if toggle == ActionName::ToggleKeybinds && !self.settings().action_is_on(toggle) {
+                    crate::hotkey_conflicts::check_activation(&self.settings(), &self.soundboards)?;
+                }
                 let mut on = false;
                 self.set_settings(true, |settings| {
                     on = !settings.action_is_on(toggle);

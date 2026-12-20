@@ -45,13 +45,12 @@ import { DropDownItem as DropdownItem } from "./elements/dropdown";
 import { HotkeyConflictModal, MessageModal, Modal, SoundsTransferModal } from "./modals";
 import { presentCommandError, describeCommandError } from "../ipc/commandError";
 import { DEFAULT_DEVICE_ID, NO_DEVICE_ID, loadDeviceDropdowns, selectDevice, selectDevices } from "./util/devices";
-import { applyReassignments, findHotkeyConflicts, HotkeyOwner } from "./util/hotkeyConflicts";
+import { findHotkeyConflicts } from "./util/hotkeyConflicts";
 import { sameKeys, SettingsField, SettingsChange, SettingsQueue, SettingsRefusal } from "./util/settingsQueue";
 import Utils, { keyCap } from "./util/utils";
 import { applyTheme } from "./util/theme";
 
 /** What the user answers the dialog about a taken combination. */
-type ConflictChoice = Awaited<ReturnType<HotkeyConflictModal["ask"]>>;
 
 /** The zoom a profile without one is at. */
 const defaultZoom = 1;
@@ -296,6 +295,7 @@ export default class SettingsForm extends HTMLElement {
 		// A whole phrase per row: a translated name is never combined with a translated prefix.
 		for (const name of actionNames) {
 			const recorder = new KeyRecorder();
+			recorder.alwaysEnabled = name === "toggleKeybinds";
 			this.quickActionRecorders.set(name, recorder);
 			// What the recording heard is saved now: whether it may stay is said now too, not
 			// at a save.
@@ -307,6 +307,7 @@ export default class SettingsForm extends HTMLElement {
 			hotkeySection.append(recorder);
 		}
 		this.pttRecorder = new KeyRecorder();
+		this.pttRecorder.outputOnly = true;
 		this.addLabel(hotkeySection, "settings.ptt");
 		hotkeySection.append(this.pttRecorder);
 
@@ -876,59 +877,23 @@ export default class SettingsForm extends HTMLElement {
 	 * the combination says whether it is saved. The quick actions as the form has them count
 	 * in: what changed here and is not saved yet binds, as far as the conflicts go. */
 	private async resolveQuickActionRecorded(name: ActionName, recorder: KeyRecorder, keys: number[], previousKeys: number[]): Promise<void> {
-		const opening = this.openGeneration;
-		const conflicts = await findHotkeyConflicts(keys, { kind: "quickAction", action: name }, this.writer.quickActionKeys());
-		if (conflicts.length === 0) {
-			this.save({ quickActionKeys: { [name]: keys } });
-			return;
-		}
-
-		const choice = await this.askAboutConflicts(keys, conflicts);
-		// Left, and maybe filled again, while the question was up: the recording is not kept.
-		if (choice === "cancel" || opening !== this.openGeneration) {
-			recorder.keys = previousKeys;
-			return;
-		}
-		if (choice === "keep") {
-			this.save({ quickActionKeys: { [name]: keys } });
-			return;
-		}
-
-		// "Reassign". The quick actions give their binding up in the same write as the one that
-		// takes the combination in. What sits outside the settings is cleared once the
-		// combination is the action's as saved — never before, and never when the write that
-		// was to make it so was refused.
-		const change: Partial<Record<ActionName, number[]>> = { [name]: keys };
-		const outside: Exclude<HotkeyOwner, { kind: "quickAction" }>[] = [];
-		for (const owner of conflicts) {
-			if (owner.kind === "quickAction") change[owner.action] = [];
-			else outside.push(owner);
-		}
-		const written: Promise<void> = this.writer.push({ quickActionKeys: change });
-		// A refusal is said by the form (`handleRefused`), not here.
-		void written.then(() => this.clearOutside(name, keys, outside), () => this.clearOutside(name, keys, outside));
-	}
-
-	/** Clears the bindings outside the settings that hold the combination, once the settings
-	 * say it is the action's: after the write that bound it, whether the change was refused in
-	 * its other fields or not. */
-	private async clearOutside(name: ActionName, keys: number[], outside: Exclude<HotkeyOwner, { kind: "quickAction" }>[]): Promise<void> {
-		if (outside.length === 0) return;
-		const confirmed = this.writer.confirmed;
-		if (confirmed === null || !sameKeys(actionKeys(confirmed, name), keys)) return;
-		try {
-			await applyReassignments(outside);
-		} catch (error) {
-			void this.say(presentCommandError(error, t("errors.library.saveFailed")));
-		}
-	}
-
-	/** Asks what becomes of the bindings the combination is taken by. While the question is up,
-	 * the form does not answer Escape: the first one goes to the dialog alone, as "Cancel". */
-	private async askAboutConflicts(keys: number[], conflicts: HotkeyOwner[]): Promise<ConflictChoice> {
+		const candidate = recorder.keys;
 		this.resolvingConflict = true;
 		try {
-			return await new HotkeyConflictModal(keys, conflicts).ask();
+			const conflicts = await findHotkeyConflicts(keys, { kind: "quickAction", action: name }, this.writer.quickActionKeys());
+			if (candidate !== recorder.keys) return;
+			if (!conflicts.length) {
+				await this.writer.push({ quickActionKeys: { [name]: keys } }).then(() => {
+					if (candidate === recorder.keys) recorder.keys = keys;
+				}, () => { /* handleRefused restores the confirmed binding. */ });
+				return;
+			}
+			recorder.keys = previousKeys;
+			if (this.isOpen) await new HotkeyConflictModal(keys, conflicts).ask();
+		} catch (error) {
+			if (candidate !== recorder.keys) return;
+			recorder.keys = previousKeys;
+			void this.say(presentCommandError(error, t("errors.ipc.unknown")));
 		} finally {
 			this.resolvingConflict = false;
 		}

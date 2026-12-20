@@ -136,6 +136,9 @@ pub fn on_event(window: &Window, event: &WindowEvent) {
                 // session the window was recording can no longer be ended by its recorder.
                 app.input().set_text_input_active(false);
                 app.input().stop_all_recording();
+                // The registrations are back with the focus gone: what Windows refuses now
+                // is said from the core thread, serialized with the saves of the profile.
+                crate::commands::input::refresh_registrations(&app);
             }
         }
         WindowEvent::Destroyed => {

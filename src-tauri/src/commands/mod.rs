@@ -34,6 +34,8 @@ macro_rules! all_commands {
             $crate::commands::dialogs::open_repo,
             $crate::commands::dialogs::parse_path,
             $crate::commands::dialogs::reveal_in_explorer,
+            $crate::commands::input::get_unavailable_hotkeys,
+            $crate::commands::input::retry_hotkeys,
             $crate::commands::input::set_text_input_active,
             $crate::commands::input::start_key_recording_session,
             $crate::commands::input::stop_key_recording_session,

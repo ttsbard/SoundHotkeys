@@ -887,4 +887,30 @@ mod tests {
         }
         assert_eq!(numpad_twin(0), None);
     }
+
+    #[test]
+    fn the_numpad_end_of_an_old_profile_stays_end_and_the_digit_stays_a_digit() {
+        // What an old profile holds keeps what it means: 61007 continues to stand for End,
+        // and is never read or written as the 79 of the numpad digit the same key becomes
+        // when it is recorded anew. Each is its own virtual-key code, and the hook is told
+        // apart by it — the two never meet in one key.
+        let end = by_code(61007).unwrap();
+        assert_eq!((end.name, end.vk, end.extended), ("End", VK_END, false));
+        let digit = by_code(79).unwrap();
+        assert_eq!(
+            (digit.name, digit.vk, digit.extended),
+            ("Numpad 1", VK_NUMPAD1, false)
+        );
+        assert_ne!(end.vk, digit.vk);
+        assert_eq!(by_vk(VK_END, false).unwrap().code, 61007);
+        assert_eq!(by_vk(VK_NUMPAD1, false).unwrap().code, 79);
+        assert_eq!(key_name(61007), "End");
+
+        // The old single F-keys are what they were, every one of them a key of its own.
+        for (code, vk) in [(59, VK_F1), (68, VK_F10), (88, VK_F12), (107, VK_F24)] {
+            let key = by_code(code).unwrap();
+            assert_eq!((key.vk, key.extended), (vk, false), "code {code}");
+            assert_eq!(by_vk(vk, false).unwrap().code, code);
+        }
+    }
 }

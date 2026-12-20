@@ -743,6 +743,34 @@ mod tests {
     }
 
     #[test]
+    fn legacy_shortcuts_survive_a_profile_restart_without_normalization() {
+        use ms_core::models::ActionName;
+        let dir = tempfile::tempdir().unwrap();
+        let storage = Storage::new(dir.path());
+        let mut settings = SettingsData::default();
+        settings
+            .quick_action_keys
+            .insert(ActionName::StopSounds, vec![63]);
+        settings
+            .quick_action_states
+            .insert(ActionName::ToggleKeybinds, false);
+        let boards: Vec<_> = [79, 61007, 207, 123456]
+            .into_iter()
+            .map(|code| {
+                let mut board = new_soundboard(code.to_string());
+                board.base.keys = vec![code];
+                board
+            })
+            .collect();
+        storage.save_settings(&settings).unwrap();
+        storage.save_soundboards(&boards).unwrap();
+
+        let reopened = Storage::new(dir.path());
+        assert_eq!(reopened.load_settings().unwrap(), settings);
+        assert_eq!(reopened.load_soundboards().unwrap().soundboards, boards);
+    }
+
+    #[test]
     fn settings_survive_a_restart_through_the_file() {
         let dir = tempfile::tempdir().unwrap();
         let storage = Storage::new(dir.path());

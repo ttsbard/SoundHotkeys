@@ -16,6 +16,7 @@ mod autostart;
 mod commands;
 mod event_loop;
 mod events;
+mod hotkey_conflicts;
 mod hotkeys;
 pub mod ipc;
 mod localization;
@@ -110,9 +111,8 @@ pub fn run() {
         Err(error) => log::warn!("The output devices are not listed: {error}"),
     }
     tell_problems(&problems, locale);
-    // Until the hook is started — for good, if Windows does not take it — the input engine is
-    // one without a hook: its recording sessions are the window's to read the keys of.
-    let dead_input = Arc::new(DeadInput::new(Arc::new(ChannelSink(sender.clone()))));
+    // Window recording remains available if the Windows input service cannot start.
+    let dead_input = Arc::new(DeadInput);
     // The update checks and the in-app installation (`updates/`). The state
     // of the completed checks lives in the profile the application already
     // owns; the schedule switches live in the settings.
@@ -129,8 +129,6 @@ pub fn run() {
         profile.backup_blocked,
     );
 
-    // The keyboard hook. Without it the application goes on all the same: the hotkeys are
-    // silent, push to talk is refused, and key recording is left to the window.
     let control: HotkeyControl = match hotkeys::start(&app, &profile.soundboards) {
         Ok((input, control)) => {
             app.set_input(input);
@@ -138,7 +136,7 @@ pub fn run() {
         }
         Err(error) => {
             log::error!(
-                "The keyboard hook is not started: there are no hotkeys and no push to talk. {error}"
+                "Windows input service failed to start. Global shortcuts and push to talk are unavailable. {error}"
             );
             Arc::new(DeadControl)
         }

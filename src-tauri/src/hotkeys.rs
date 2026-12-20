@@ -33,10 +33,12 @@ impl HotkeyBridge {
 impl HotkeyTarget for HotkeyBridge {
     fn run_quick_action(&self, action: ActionName) {
         match action {
-            ActionName::StopSounds | ActionName::PlayRandomSound => {
+            ActionName::StopSounds | ActionName::PlayRandomSound | ActionName::ToggleKeybinds => {
                 // A hotkey asks softly: what cannot play is not thrown at the user.
                 self.app.post(move |core| {
-                    let _ = core.run_quick_action(action, true);
+                    if let Err(error) = core.run_quick_action(action, true) {
+                        log::warn!("Hotkey action failed: {error}");
+                    }
                 });
             }
             toggle => {
@@ -113,11 +115,11 @@ struct Win32Control {
 }
 
 impl InputControl for Win32Control {
-    fn update(&self, settings: &SettingsData, soundboards: &[SoundboardData]) {
+    fn update(&self, settings: &SettingsData, soundboards: &[SoundboardData]) -> Vec<Vec<u32>> {
         self.input
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .update(settings, soundboards);
+            .update(settings, soundboards)
     }
 
     fn stop(&self) {

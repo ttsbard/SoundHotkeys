@@ -140,7 +140,8 @@ const keycodes: KeyMap = {
     3675: "OS",
     3613: "Right Control",
     3640: "Right Alt",
-    3677: "Right Meta",
+    3676: "Right OS",
+    3677: "Menu",
     3653: "Break",
     57394: "Homepage",
     57445: "Search",
@@ -164,10 +165,27 @@ const keycodes: KeyMap = {
     57421: "Numpad Right"
 };
 
+// Profile codes sharing a Windows VK or MOD_WIN in ms-core/src/keys.rs.
+// Only for global shortcut comparisons. Never rewrite a saved profile.
+const aliases = new Map<number, number>([
+    [183, 3639], [197, 3653], [3612, 28], [156, 28], [86, 3654],
+    [54, 42], [3613, 29], [157, 29], [3640, 56], [184, 56],
+    [219, 3675], [3676, 3675], [220, 3675], [221, 3677],
+    [3655, 199], [60999, 199], [3663, 207], [61007, 207],
+    [3657, 201], [61001, 201], [3665, 209], [61009, 209],
+    [3666, 210], [61010, 210], [3667, 211], [61011, 211],
+    [57416, 200], [61000, 200], [57419, 203], [61003, 203],
+    [57421, 205], [61005, 205], [57424, 208], [61008, 208], [181, 3637],
+]);
+
+function shortcutCodes(codes: number[]): number[] {
+    return codes.map(code => aliases.get(code) ?? code).sort((a, b) => a - b);
+}
+
 export default class Keys {
     static getKeyName(keyCode: number): string {
         const keyName = keycodes[keyCode];
-        if (!keyName) return "?";
+        if (!keyName) return `#${keyCode}`;
         return keyName;
     }
 
@@ -218,9 +236,6 @@ export default class Keys {
 
     private static shuffledEquals(pressed: number[], toCompare: number[]): boolean {
         if (pressed.length != toCompare.length) return false;
-        for (const keyPressed of pressed) {
-            if (!toCompare.includes(keyPressed)) return false;
-        }
-        return true;
+        return this.exactEquals(shortcutCodes(pressed), shortcutCodes(toCompare));
     }
 }

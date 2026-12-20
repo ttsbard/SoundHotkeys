@@ -7,11 +7,15 @@
 1. Install the application from [Releases](https://github.com/ttsbard/SoundHotkeys/releases) or [build it from source](../development/build.md).
 2. In **Settings → Audio Devices**, choose headphones as the main device and leave the secondary device at **None**.
 3. Select a board on the left or choose **Add Soundboard**. Use **Add sounds** to pick one short MP3, WAV or OGG clip, leave **Move sound** off and click **Add**.
-4. **▶** on the card plays the clip, and **■** or the middle mouse button stops it. Click the name or the shortcut on the card to open the editor: click **Assign** in the hotkey field and press a combination such as Ctrl + Alt + 1. A shortcut is one main key plus any of Ctrl, Alt, Shift or Windows; F12 is reserved for debugging. The field takes the combination in once every key is released. Click **Save**.
+4. **▶** on the card plays the clip, and **■** or the middle mouse button stops it. Click the name or the shortcut on the card to open the editor: click **Assign** in the hotkey field and press a combination such as Ctrl + Alt + 1. The field captures the combination as soon as you press the main key. Click **Save**.
 5. Right-click the card, or its **⋮** button, for the menu: **Edit**, **Duplicate**, **Move**, **Show in Explorer**, **Delete**. Deleting asks for a confirmation: the clip leaves the application and the audio file stays on disk. Cancel or Escape changes nothing. Dragging rearranges the board without opening the editor.
-6. Switch to another window and try the shortcut. In the hotkey field, **Change** records another combination and **Clear** removes the binding; a recording stops on **Cancel** or the first Esc, and the field keeps the combination it had. If the combination is already in use, the dialog offers **Keep both**, **Reassign** (other bindings are cleared after the editor is saved) or **Cancel**.
+6. Switch to another window and try the shortcut. In the hotkey field, **Change** records another combination and **Clear** removes the binding; a recording stops on **Cancel** or the first Esc, and the field keeps the combination it had. If another action uses that shortcut, the app identifies it and keeps the existing assignments. Choose another shortcut or clear the old assignment first.
 
 ## Hotkeys, quick settings and the tray
+
+Hold Ctrl, Alt, Shift or Win for F1–F12. Windows may refuse F12 because it is reserved for debugging. Letters, top-row digits, Space, Tab and Enter need Ctrl, Alt or Win. Num Lock cannot be assigned.
+
+You can assign keypad digits, decimal and arithmetic keys on their own. While a single-key shortcut is active, other apps lose normal input from that key. If NumPad 1 sends End, recording continues. Turn on Num Lock and check how Shift affects the key. An older End binding stays End until you record NumPad 1 again.
 
 In **Settings → Hotkeys**, give **Stop all sounds** a shortcut of its own. The **Quick Settings** button next to **Stop All** opens the switches above the list: **Keybinds** turns the shortcuts on and off; **A new sound doesn't stop the previous one** is off by default — every launch stops the sound before it, and turning it on lets sounds play together; **Repeat the sound until stopped** keeps a clip going until it is stopped. **Stop All** stops everything at once. The tray menu has the same switches.
 
@@ -20,7 +24,7 @@ In **Settings → Hotkeys**, give **Stop all sounds** a shortcut of its own. The
 In **Settings → Startup and window behavior**:
 
 - **Run at Windows sign-in** adds an autostart entry for the current user, with no administrator rights, and **Start minimized to the tray**, available while it is on, starts the app in the tray with no window. A start by hand always shows the window.
-- **Process keybinds only on key release** is off by default; when it is on, a combination runs once all its keys are released.
+- **Process keybinds only on key release** is off by default. When enabled, the action runs as soon as you release any key in the shortcut. This setting does not affect recording.
 
 The title bar buttons are configured independently:
 

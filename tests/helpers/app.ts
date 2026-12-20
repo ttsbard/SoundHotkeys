@@ -12,7 +12,7 @@ import { start } from "../../src/renderer/index";
 import { installTransport } from "../../src/transport";
 import { MockTransport, type MockSeedSoundboard, type MockTransportOptions } from "../../src/transport/mock";
 import { Event as AppEvent } from "../../src/shared/events";
-import type { KeyRecordingArgs, KeyRecordingSession } from "../../src/shared/interfaces";
+import type { KeyRecordingSession } from "../../src/shared/interfaces";
 import type { Events, EventsMap } from "../../src/shared/ipcEvents";
 
 export { MockTransport } from "../../src/transport";
@@ -97,21 +97,8 @@ export function raise<K extends keyof Events>(name: K, payload: EventsMap[K]): v
 	(window.events[name] as unknown as AppEvent<EventsMap[K]>).raise(payload);
 }
 
-/** A recording session as the backend hands it out: its keys are reported by the keyboard
- * hook unless the test says there is none. */
-export function recordingSession(sessionId: string, hookAvailable = true): KeyRecordingSession {
-	return { sessionId, hookAvailable };
-}
-
-/** A report of a recording session in the shape of the backend: what is down while the
- * session runs, and — of the two outcomes, never both — what ends it. */
-export function recordingReport(uuid: string, combination: number[], end?: "completed" | "cancelled"): KeyRecordingArgs {
-	return { uuid, combination, completed: end === "completed", cancelled: end === "cancelled" };
-}
-
-/** Sends a report of a recording session the way the backend's hook does. */
-export function reportRecording(uuid: string, combination: number[], end?: "completed" | "cancelled"): void {
-	raise("keyRecordingProgress", recordingReport(uuid, combination, end));
+export function recordingSession(sessionId: string): KeyRecordingSession {
+	return { sessionId };
 }
 
 export function byText<T extends Element>(selector: string, text: string, root: ParentNode = document): T {

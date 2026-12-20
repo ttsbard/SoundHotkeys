@@ -15,8 +15,8 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError, RwLock};
 use std::time::Duration;
 
 use ms_core::models::{
-    ActionName, GroupData, KeyRecordingArgs, KeyRecordingSession, PlayableNode, PlaybackStateData,
-    SettingsData, SoundData, SoundboardData,
+    ActionName, GroupData, KeyRecordingSession, PlayableNode, PlaybackStateData, SettingsData,
+    SoundData, SoundboardData,
 };
 use ms_core::playback::{
     AudioDeviceInfo, AudioLaunchItem, DeviceSlot, OutputTargets, PlaybackEvent,
@@ -326,16 +326,20 @@ pub type InputEngine = Arc<dyn InputBackend>;
 /// What the application asks of the input engine beyond [`InputBackend`].
 pub trait InputControl: Send + Sync {
     /// Hands the settings and the soundboards to the hotkey dispatcher, and says whether
-    /// hotkeys fire on release.
-    fn update(&self, settings: &SettingsData, soundboards: &[SoundboardData]);
+    /// hotkeys fire on release. Answers with the keycodes of the assignments Windows would
+    /// not register, in the shape they are saved — also while a recording suspends the
+    /// registrations, which the answer then does not undo. An assignment named here fires
+    /// nothing: the caller keeps it as the unavailable ones, for the window to show, and
+    /// the retry asks for the registrations again.
+    fn update(&self, settings: &SettingsData, soundboards: &[SoundboardData]) -> Vec<Vec<u32>>;
 
-    /// Stops the keyboard hook and waits for its threads. Keys pressed from here on set
+    /// Stops the Windows hotkey service and waits for its worker. Keys pressed from here on set
     /// nothing off.
     fn stop(&self);
 }
 
 /// What the application asks of the input engine beyond the port: the settings and the soundboards
-/// of the hotkeys, and the stop of the hook at exit.
+/// of the hotkeys, and the stop of the service at exit.
 pub type HotkeyControl = Arc<dyn InputControl>;
 
 /// A copy that plays, as the window names it (`PlayingInstance`).
@@ -451,6 +455,10 @@ pub struct Core {
     pub(crate) engine: PlaybackEngine,
     pub(crate) audio: Arc<dyn AudioBackend>,
     pub(crate) control: HotkeyControl,
+    /// The keycodes of the hotkey assignments Windows would not register, as the last
+    /// refresh of the registrations reported them: what the window is told of as
+    /// unavailable, and what a save of a hotkey compares its own combination against.
+    pub(crate) unavailable: Vec<Vec<u32>>,
     engine_sink: Arc<dyn EventSink>,
     /// The copies that play, as the window needs them named when it is created again.
     pub(crate) playing: Vec<PlayingCopy>,
@@ -611,6 +619,7 @@ impl Core {
             engine,
             audio: Arc::clone(app.audio()),
             control,
+            unavailable: Vec::new(),
             engine_sink,
             playing: Vec::new(),
             watchers: Vec::new(),
@@ -1055,6 +1064,7 @@ impl Core {
             }
         }
 
+        self.check_sound_keys(playables)?;
         let location = self.prepare_add_sounds(destination_id)?;
 
         if let Some(id) = operation_id {
@@ -1244,8 +1254,31 @@ impl Core {
         self.engine.set_settings(&settings);
         self.audio
             .set_loop(settings.action_is_on(ActionName::ToggleSoundLooping));
-        self.control.update(&settings, &self.soundboards);
+        self.refresh_registrations();
         self.emit(AppEvent::SettingsChanged(settings));
+    }
+
+    /// Hands the hotkeys their settings and their soundboards once more, and keeps what
+    /// Windows refuses as the unavailable ones. Everything the registrations go by goes
+    /// through here: what a save of a hotkey reads afterwards is what this last reported.
+    pub(crate) fn refresh_registrations(&mut self) -> Vec<Vec<u32>> {
+        let settings = self.settings();
+        let unavailable = self.control.update(&settings, &self.soundboards);
+        self.unavailable = unavailable.clone();
+        unavailable
+    }
+
+    /// Asks for every registration again: what Windows still refuses comes back, and stays
+    /// what the window is told of as unavailable. A recording suspends the registrations
+    /// without the answer undoing it.
+    pub(crate) fn retry_hotkeys(&mut self) -> Vec<Vec<u32>> {
+        self.refresh_registrations()
+    }
+
+    /// The keycodes of the assignments Windows would not register, as the last refresh of
+    /// the registrations reported them.
+    pub(crate) fn unavailable_hotkeys(&self) -> Vec<Vec<u32>> {
+        self.unavailable.clone()
     }
 
     /// The message that the settings changed on another thread.
@@ -1262,7 +1295,7 @@ impl Core {
     /// see the new trees, and every linked folder has its watcher.
     pub(crate) fn library_changed(&mut self) {
         self.engine.sync(&self.soundboards);
-        self.control.update(&self.settings(), &self.soundboards);
+        self.refresh_registrations();
         self.reconcile_watchers();
     }
 
@@ -1348,7 +1381,7 @@ impl Core {
         self.audio
             .set_loop(settings.action_is_on(ActionName::ToggleSoundLooping));
         self.engine.sync(&self.soundboards);
-        self.control.update(&settings, &self.soundboards);
+        self.refresh_registrations();
         self.reconcile_watchers();
         if self.select_soundboard(self.current_index()) {
             if let Err(error) = self.save_library() {
@@ -1452,7 +1485,7 @@ impl Core {
         // The engine lets the push to talk keys go when it is dropped, before the hook stops.
         let dead = PlaybackEngine::new(
             Arc::new(DeadAudio),
-            Arc::new(DeadInput::new(Arc::new(ChannelSink(self.sender.clone())))),
+            Arc::new(DeadInput),
             Arc::new(ChannelSink(self.sender.clone())),
         );
         drop(std::mem::replace(&mut self.engine, dead));
@@ -1518,7 +1551,9 @@ fn same_folder(a: &Path, b: &Path) -> bool {
 pub struct DeadControl;
 
 impl InputControl for DeadControl {
-    fn update(&self, _settings: &SettingsData, _soundboards: &[SoundboardData]) {}
+    fn update(&self, settings: &SettingsData, soundboards: &[SoundboardData]) -> Vec<Vec<u32>> {
+        ms_input::requested_bindings(settings, soundboards)
+    }
 
     fn stop(&self) {}
 }
@@ -1552,48 +1587,8 @@ impl AudioBackend for DeadAudio {
     }
 }
 
-/// An input engine without its hook: what the application starts with when Windows does not
-/// take the hook. Push to talk is refused. Key recording is left to the window: a session
-/// starts under an id of its own, no key is ever reported for it, and it is given up —
-/// reported once, as any session is — when it is stopped or replaced.
-pub struct DeadInput {
-    /// The session the window was handed and has not ended yet.
-    session: Mutex<Option<String>>,
-    /// Where the end of a session is reported.
-    sink: Arc<dyn EventSink>,
-}
-
-impl DeadInput {
-    /// The engine without its hook, which reports the end of a recording session on `sink`.
-    pub fn new(sink: Arc<dyn EventSink>) -> Self {
-        Self {
-            session: Mutex::new(None),
-            sink,
-        }
-    }
-
-    /// Ends the session that runs, if `which` asks for it, and reports it as given up: the
-    /// one final report of the session, sent once the session is let go.
-    fn end(&self, which: impl FnOnce(&str) -> bool) {
-        let mut guard = self.session.lock().unwrap_or_else(PoisonError::into_inner);
-        let ended = guard
-            .as_deref()
-            .filter(|session| which(session))
-            .map(given_up);
-        if ended.is_some() {
-            *guard = None;
-        }
-        drop(guard);
-        if let Some(event) = ended {
-            self.sink.emit(event);
-        }
-    }
-}
-
-/// The final report of a session no hook reported the keys of: it was given up.
-fn given_up(uuid: &str) -> AppEvent {
-    AppEvent::KeyRecordingProgress(KeyRecordingArgs::given_up(uuid))
-}
+/// Window recording still works if the Windows input worker failed to start.
+pub struct DeadInput;
 
 impl InputBackend for DeadInput {
     fn hold_ptt(&self, _keys: &[u32]) -> Result<String, CoreError> {
@@ -1605,25 +1600,12 @@ impl InputBackend for DeadInput {
     fn release_ptt(&self, _handle: &str) {}
 
     fn start_recording(&self) -> Result<KeyRecordingSession, CoreError> {
-        // A session no hook reports the keys of, under an id of its own. One that was handed
-        // out before is replaced, and reports itself as given up.
-        let session = KeyRecordingSession::untracked();
-        let mut guard = self.session.lock().unwrap_or_else(PoisonError::into_inner);
-        let replaced = guard.replace(session.session_id.clone());
-        drop(guard);
-        if let Some(replaced) = replaced {
-            self.sink.emit(given_up(&replaced));
-        }
-        Ok(session)
+        Ok(KeyRecordingSession::untracked())
     }
 
-    fn stop_recording(&self, session_id: &str) {
-        self.end(|session| session == session_id);
-    }
+    fn stop_recording(&self, _session_id: &str) {}
 
-    fn stop_all_recording(&self) {
-        self.end(|_| true);
-    }
+    fn stop_all_recording(&self) {}
 
     fn set_text_input_active(&self, _active: bool) {}
 }

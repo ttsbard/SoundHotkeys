@@ -81,10 +81,13 @@ class ConcreteActions {
 	/** Opens a sound file in the file manager of the platform, with the file itself selected. */
 	revealInExplorer: ((path: string) => Promise<void>) | null = null;
 
-	/** Starts a key recording session: its id, and whether the keyboard hook reports the keys
-	 * of it (`KeyRecordingSession`). */
+	/** Profile codes Windows could not register, including unsupported combinations. */
+	getUnavailableHotkeys: (() => Promise<number[][]>) | null = null;
+	retryHotkeys: (() => Promise<number[][]>) | null = null;
+
+	/** Suspend global shortcuts before listening in the focused window. */
 	startKeyRecordingSession: (() => Promise<KeyRecordingSession>) | null = null;
-	/** Ends a key recording session, which the backend reports as given up (`cancelled`). */
+	/** Resume shortcuts if this session still owns the suspension. */
 	stopKeyRecordingSession: ((uuid: string) => void) | null = null;
 	/** Says whether a text field of the window has the focus, so the keys the user types set no hotkey off. */
 	setTextInputActive: ((active: boolean) => void) | ((active: boolean) => Promise<void>) | null = null;

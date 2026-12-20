@@ -28,7 +28,7 @@ To restore a backup, quit the application, replace the profile folder and the ex
 | Symptom | What to check |
 | --- | --- |
 | The window has disappeared but the application is still running | It is hidden in the tray. Click the tray icon or choose the show command in its menu. The close command in the tray menu, the **Quit** button and Alt+F4 end the application. |
-| Clicking works but the shortcut does nothing | Enable **Quick Settings → Keybinds**. If **Process keybinds only on key release** is on, release all keys. A shortcut is one main key with optional modifiers; F12 is reserved. Try a combination your game does not use. |
+| Clicking works but the shortcut does nothing | Enable **Quick Settings → Keybinds**. If **Process keybinds only on key release** is on, release one key in the shortcut. If the shortcut is unavailable, close any other app that may use it and retry activation. For F12, try another key. |
 | A sound cannot be added to a board | The board is linked to a folder. Add the file to that folder instead, or clear **Linked folder** in the board editor if the board should stop mirroring it. |
 | Only you hear the clip | Check the secondary output, its volume and the chat app's input device. |
 | Saving stays disabled after a warning about the profile backup | Quit, copy your profile, check write permissions and inspect the reported path. Rename any conflicting item and restart. |

@@ -1,10 +1,17 @@
-import { recordingCode } from "../../shared/recordingCode";
+import { isNumpadNavigation, modifiers, recordingCode } from "../../shared/recordingCode";
+import { actionState } from "../../shared/quickActions";
 import Keys from "../../shared/keys";
 import { Event, ExposedEvent } from "../../shared/events";
-import { KeyRecordingArgs, KeyRecordingSession, KeysRecordedArgs } from "../../shared/interfaces";
+import { KeyRecordingSession, KeysRecordedArgs } from "../../shared/interfaces";
 import { bindLanguage, t } from "../../i18n";
 import { describeCommandError, presentCommandError } from "../../ipc/commandError";
 import { showErrorModal } from "../util/errorModal";
+
+// All fields mounted in the same form share one in-flight status request.
+function readStatus() {
+	return Promise.all([window.actions.getSettings(), window.actions.getUnavailableHotkeys()]);
+}
+let statusRequest: ReturnType<typeof readStatus> | undefined;
 
 export default class KeyRecorder extends HTMLElement {
 	/** The recorder that last asked for a session: the backend records for one at a time. */
@@ -23,6 +30,43 @@ export default class KeyRecorder extends HTMLElement {
 		KeyRecorder.escapeKeyUpOwner?.takeEscapeKeyUpOff();
 	}
 
+	public outputOnly = false;
+	public alwaysEnabled = false;
+	private status = document.createElement("span");
+	private retry = document.createElement("button");
+	private state: "active" | "disabled" | "unavailable" | "pending" | undefined;
+	private revision = 0;
+
+	private refresh = async (): Promise<void> => {
+		const revision = ++this.revision;
+		if (this.outputOnly || !this._keys.length || this.state === "pending") return;
+		try {
+			statusRequest ??= readStatus().finally(() => { statusRequest = undefined; });
+			const [settings, unavailable] = await statusRequest;
+			if (revision !== this.revision || !this.isConnected) return;
+			const enabled = this.alwaysEnabled || actionState(settings, "toggleKeybinds");
+			this.state = !enabled ? "disabled" : unavailable.some(keys => Keys.equals(keys, this._keys)) ? "unavailable" : "active";
+		} catch {
+			if (revision !== this.revision || !this.isConnected) return;
+			this.state = "unavailable";
+		}
+		this.render();
+	};
+
+	private reactivate = async (e: MouseEvent): Promise<void> => {
+		e.stopPropagation();
+		this.retry.disabled = true;
+		try {
+			await window.actions.retryHotkeys();
+			document.querySelectorAll<KeyRecorder>("ms-keyrecorder").forEach(field => void field.refresh());
+		} catch (error) {
+			const message = t("errors.hotkeyUnavailable");
+			showErrorModal(message, presentCommandError(error, message));
+		} finally {
+			this.retry.disabled = false;
+		}
+	};
+
 	private labelElement!: HTMLSpanElement;
 	private actions!: HTMLSpanElement;
 	private indicatorButton!: HTMLButtonElement;
@@ -38,26 +82,9 @@ export default class KeyRecorder extends HTMLElement {
 	private isPending = false;
 	/** Bumped whenever a start is dropped: an answer that comes after is for a session to close. */
 	private startGeneration = 0;
-	/** Progress of sessions the backend has not named to this recorder yet, by session. */
-	private readonly pendingProgress = new Map<string, KeyRecordingArgs>();
-
-	// With a native hook (`hookAvailable: true`), the backend drives `recordingPreview` and
-	// completion; without one (`hookAvailable: false`), the focused webview collects the chord.
-	private source: "waiting" | "hook" | "page" = "waiting";
-	private cancelRequested = false;
-	/** The keys the webview saw go down, by the physical key. The code is the one the key had
-	 * as it went down: a key of the numeric keypad comes up under another when Num Lock was
-	 * toggled under it. */
-	private readonly held = new Map<string, number>();
-	/** A key came up already: keys that go down afterwards are no part of the recording. */
-	private latched = false;
 	/** An Escape the recorder saw go down is still down. Its keyup is the recorder's all the
 	 * same once the recording is over, or the form around would read it as a close. */
 	private escapeDown = false;
-	private sawEscape = false;
-	private escapeTimer?: number;
-	private fallbackTimer?: number;
-	private nativeProgress = false;
 
 	private _onClear = new Event<void>;
 	get onClear(): ExposedEvent<void> { return this._onClear.expose(); }
@@ -75,7 +102,11 @@ export default class KeyRecorder extends HTMLElement {
 	}
 	set keys(keys: number[]) {
 		this._keys = [...keys];
-		if (this.isConnected) this.render();
+		this.state = undefined;
+		if (this.isConnected) {
+			this.render();
+			void this.refresh();
+		}
 	}
 
 	get isRecording(): boolean { return this.currentRecordingSessionId != null || this.isPending; }
@@ -104,7 +135,15 @@ export default class KeyRecorder extends HTMLElement {
 		this.actions = document.createElement("span");
 		this.actions.classList.add("keyrecorder-actions");
 		this.actions.append(clear, indicator);
-		this.append(label, this.actions);
+		this.status.className = "keyrecorder-status";
+		this.status.setAttribute("role", "status");
+		this.retry.type = "button";
+		this.retry.className = "keyrecorder-retry";
+		this.retry.addEventListener("click", this.reactivate);
+		this.actions.prepend(this.retry);
+		this.append(label, this.actions, this.status);
+		window.events.keybindsStateChanged.addHandler(this.refresh);
+		void this.refresh();
 
 		// The whole field is one control: a click on it starts a recording, or stops the one
 		// that runs. The clear button above does not bubble its click here.
@@ -116,16 +155,16 @@ export default class KeyRecorder extends HTMLElement {
 		this.render();
 		this.detachLanguage = bindLanguage(this.render);
 
-		this.addGlobalListeners();
+		window.addEventListener("blur", this.onBlur);
 	}
 
 	protected disconnectedCallback(): void {
 		this.stop();
 		this.takeEscapeKeyUpOff();
-		this.removeGlobalListeners();
+		window.events.keybindsStateChanged.removeHandler(this.refresh);
+		window.removeEventListener("blur", this.onBlur);
 		this.detachLanguage?.();
 		this.detachLanguage = null;
-		this.pendingProgress.clear();
 	}
 
 	private detachLanguage: (() => void) | null = null;
@@ -139,7 +178,7 @@ export default class KeyRecorder extends HTMLElement {
 		// The label says what is asked of the user while the recording runs; what the field
 		// holds otherwise, or that it holds nothing.
 		if (this.isRecording) {
-			this.labelElement.textContent = t("keyRecorder.recording");
+			this.labelElement.textContent = this.isPending ? "…" : t("keyRecorder.recording");
 			this.labelElement.style.display = shown.length ? "none" : "unset";
 		} else if (this._keys.length === 0) {
 			this.labelElement.textContent = t("keys.none");
@@ -149,6 +188,18 @@ export default class KeyRecorder extends HTMLElement {
 		}
 
 		this.setChips(shown);
+
+		const showStatus = !this.outputOnly && !this.isRecording && this._keys.length > 0;
+		const notes: string[] = [];
+		if (showStatus) {
+			if (this.state && this.state !== "pending") notes.push(t(`keyRecorder.${this.state}`));
+			if (this._keys.includes(61007)) notes.push(t("keyRecorder.legacy"));
+			if (this._keys.length === 1 && this.state !== "disabled") notes.push(t("keyRecorder.single"));
+		}
+		this.status.textContent = notes.join(" · ");
+		this.status.hidden = !notes.length;
+		this.retry.hidden = !showStatus || this.state !== "unavailable";
+		this.retry.textContent = this.retry.hidden ? "" : t("keyRecorder.retry");
 
 		// Clearing is offered only when there is something to clear, and no keys are heard.
 		// While the recording runs the button keeps its place unseen: the keys stay in one
@@ -189,12 +240,8 @@ export default class KeyRecorder extends HTMLElement {
 		// The capture owns the keys from now on: the keyup of an Escape left over from a
 		// recording before is its.
 		KeyRecorder.escapeKeyUpOwner?.takeEscapeKeyUpOff();
-		this.sawEscape = false;
-		this.nativeProgress = false;
-		this.source = "waiting";
 		this.setKeyboardCapture(true);
 		this.render();
-		this.pendingProgress.clear();
 
 		let session: KeyRecordingSession;
 		try {
@@ -220,19 +267,7 @@ export default class KeyRecorder extends HTMLElement {
 		}
 		this.isPending = false;
 		this.currentRecordingSessionId = session.sessionId;
-		if (this.cancelRequested) {
-			this.stop();
-			return;
-		}
-		// From here on the session has its one judge. What the webview saw of the keys before
-		// is not the session's: the session started after them.
-		this.source = session.hookAvailable ? "hook" : "page";
-		this.held.clear();
-		this.latched = false;
-		// Keys the hook reported before the session was named to this recorder are shown from now on.
-		const early = this.pendingProgress.get(session.sessionId);
-		this.pendingProgress.clear();
-		if (early !== undefined) this.applyProgress(early);
+		this.render();
 	}
 
 	/** Cancels the recording: the field is what it was before it began, and the session the
@@ -252,14 +287,10 @@ export default class KeyRecorder extends HTMLElement {
 
 	//#region The keys of the page
 
-	/** Keeps the keys of the page from the page while the recording runs: they are the
-	 * recorder's, so a text field does not type them and a shortcut does not fire. Where no
-	 * hook reports the keys, the recorder reads them here too. */
+	private onBlur = (): void => { this.stop(); this.takeEscapeKeyUpOff(); };
+
 	private setKeyboardCapture(on: boolean): void {
-		this.held.clear();
-		this.latched = false;
 		this.escapeDown = false;
-		this.cancelRequested = false;
 		if (on) {
 			document.addEventListener("keydown", this.handleKeyDown, true);
 			document.addEventListener("keyup", this.handleKeyUp, true);
@@ -270,64 +301,40 @@ export default class KeyRecorder extends HTMLElement {
 	}
 
 	private handleKeyDown = (e: KeyboardEvent): void => {
+		if (isNumpadNavigation(e)) return;
 		e.preventDefault();
 		e.stopImmediatePropagation();
-		if (e.key === "Escape") {
-			this.sawEscape = true;
+		if (e.repeat) return;
+		if (e.key === "Escape" || e.code === "Escape") {
 			this.escapeDown = true;
-			// The first Escape cancels only the recording: the form around never reads it.
-			// With a native hook (`source === "hook"`), the hook itself cancels the session;
-			// without one (`source === "page"`), the webview stops it here.
-			if (!e.repeat) {
-				if (this.isPending) this.cancelRequested = true;
-				else if (this.source === "page") this.stop();
-				else this.deferFallback(() => this.stop());
-			}
+			this.stop();
 			return;
 		}
-		if (this.sawEscape || this.cancelRequested || this.isPending || e.repeat) return;
+		const sessionId = this.currentRecordingSessionId;
+		if (!sessionId) return;
 		const code = recordingCode(e);
-		if (code === undefined) return;
-		if (this.latched && !this.held.size) return;
-		this.held.set(e.code, code);
-		// Preview keydown immediately, even when native events are still in transit.
-		if (!this.latched && this.held.size >= this.recordingPreview.length) {
-			this.recordingPreview = [...this.held.values()];
+		const held = modifiers(e);
+		if (code === undefined || /^(Control|Shift|Alt|Meta)(Left|Right)$/.test(e.code)) {
+			this.recordingPreview = held;
 			this.render();
+			return;
+		}
+		// Become idle before notifying a form, even if it immediately opens another field.
+		try {
+			this.finishCommit([...held, code]);
+		} finally {
+			this.closeSession(sessionId);
 		}
 	};
 
 	private handleKeyUp = (e: KeyboardEvent): void => {
+		if (isNumpadNavigation(e)) return;
 		e.preventDefault();
 		e.stopImmediatePropagation();
-		if (e.key === "Escape") {
-			this.escapeDown = false;
-			return;
-		}
-		if (this.sawEscape || this.cancelRequested || this.isPending) return;
-		// The key that went down comes up, whatever it is called now that Num Lock changed.
-		if (!this.held.delete(e.code)) return;
-		this.latched = true;
-		if (this.held.size) return;
-		if (this.source === "hook") {
-			this.deferFallback(() => {
-				if (!this.nativeProgress) this.commitLocal();
-			});
-		} else this.commitLocal();
+		if (!this.currentRecordingSessionId) return;
+		this.recordingPreview = modifiers(e);
+		this.render();
 	};
-
-	// Windows can silently remove a low-level hook. Give native reports priority.
-	private deferFallback(action: () => void): void {
-		window.clearTimeout(this.fallbackTimer);
-		this.fallbackTimer = window.setTimeout(action, 300);
-	}
-
-	private commitLocal(): void {
-		// Every key is back up: the recording is over, and the backend's session with it.
-		const sessionId = this.currentRecordingSessionId;
-		this.finishCommit(this.recordingPreview);
-		this.closeSession(sessionId);
-	}
 
 	/** The keyup of an Escape that was still down as the recording ended. It is the recorder's
 	 * all the same — the first Escape cancels the recording alone, and neither the form nor the
@@ -343,51 +350,9 @@ export default class KeyRecorder extends HTMLElement {
 	 * recorder is gone. */
 	private takeEscapeKeyUpOff(): void {
 		if (KeyRecorder.escapeKeyUpOwner !== this) return;
-		window.clearTimeout(this.escapeTimer);
 		KeyRecorder.escapeKeyUpOwner = null;
 		document.removeEventListener("keyup", this.swallowEscapeKeyUp, true);
 	}
-
-	//#endregion
-
-	//#region What the backend reports
-
-	private handleRecordingProgress = (args: KeyRecordingArgs): void => {
-		if (args.uuid === this.currentRecordingSessionId) {
-			this.applyProgress(args);
-		} else if (this.isPending) {
-			// Bounded: a backend that names no session to this recorder does not pile up here.
-			if (this.pendingProgress.size >= 16) this.pendingProgress.clear();
-			this.pendingProgress.set(args.uuid, args);
-		}
-	};
-
-	/** What a report of the session does. While the session runs it says what is down — where
-	 * the hook reports the keys, for they are what it records. The final report ends the
-	 * recording, whichever judge made it: nothing ends it a second time, and the session is the
-	 * backend's to have closed already. */
-	private applyProgress(args: KeyRecordingArgs): void {
-		if (args.cancelled) {
-			// Native cancellation can arrive before WebView delivers even the keydown.
-			if (this.source === "hook" && !this.sawEscape) {
-				this.escapeDown = true;
-				this.escapeTimer = window.setTimeout(() => this.takeEscapeKeyUpOff(), 500);
-			}
-			this.finishCancel();
-			return;
-		}
-		if (args.completed) {
-			this.finishCommit(args.combination);
-			return;
-		}
-		if (this.source === "hook") {
-			this.nativeProgress = true;
-			// A delayed modifier-only report must not erase a newer local chord.
-			if (args.combination.length < this.held.size) return;
-			this.recordingPreview = [...args.combination];
-			this.render();
-		}
-	};
 
 	//#endregion
 
@@ -398,6 +363,8 @@ export default class KeyRecorder extends HTMLElement {
 		const previousKeys = [...this.valueBeforeRecording];
 		this.becomeIdle();
 		this.recordingPreview = [];
+		this.revision++;
+		this.state = "pending";
 		this._keys = [...combination];
 		this.render();
 		this._onRecorded.raise({ keys: [...this._keys], previousKeys });
@@ -415,9 +382,7 @@ export default class KeyRecorder extends HTMLElement {
 	 * so nothing can end it twice, and the keys of the page are the page's again — but for the
 	 * keyup of an Escape that is still down. */
 	private becomeIdle(): void {
-		window.clearTimeout(this.fallbackTimer);
 		this.startGeneration++;
-		this.pendingProgress.clear();
 		this.isPending = false;
 		this.currentRecordingSessionId = null;
 		if (KeyRecorder.activeRecorder === this) KeyRecorder.activeRecorder = null;
@@ -430,21 +395,10 @@ export default class KeyRecorder extends HTMLElement {
 		}
 	}
 
-	/** Closes the session on the backend's side. Not waited for, and never left hanging: a stop
-	 * that fails or comes too late is no one's business. The backend answers it with the report
-	 * that ends the session, which a recorder done with it does not hear. */
 	private closeSession(sessionId: string | null): void {
 		if (!sessionId) return;
 		void Promise.resolve(window.actions.stopKeyRecordingSession(sessionId)).catch(() => { /* Expected. */ });
 	}
 
 	//#endregion
-
-	private addGlobalListeners(): void {
-		window.events.keyRecordingProgress.addHandler(this.handleRecordingProgress);
-	}
-
-	private removeGlobalListeners(): void {
-		window.events.keyRecordingProgress.removeHandler(this.handleRecordingProgress);
-	}
 }

@@ -438,7 +438,9 @@ impl InputBackend for FakeInput {
     }
 
     fn start_recording(&self) -> Result<KeyRecordingSession, CoreError> {
-        Ok(KeyRecordingSession::tracked("test-session"))
+        Ok(KeyRecordingSession {
+            session_id: "test-session".into(),
+        })
     }
 
     fn stop_recording(&self, _session_id: &str) {}

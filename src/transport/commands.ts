@@ -78,6 +78,8 @@ export const commandNames = {
 	getDefaultMovePath: "get_default_move_path",
 	parsePath: "parse_path",
 	revealInExplorer: "reveal_in_explorer",
+	getUnavailableHotkeys: "get_unavailable_hotkeys",
+	retryHotkeys: "retry_hotkeys",
 	startKeyRecordingSession: "start_key_recording_session",
 	stopKeyRecordingSession: "stop_key_recording_session",
 	setTextInputActive: "set_text_input_active",
@@ -115,7 +117,7 @@ export const backendEvents = [
 	"keybindsStateChanged", "overlapSoundsStateChanged", "loopSoundsChanged", "settingsChanged",
 	"playablesAdded", "playableChanged", "playableRemoved", "soundsAddFailed", "groupProgressChanged",
 	"soundboardAdded", "soundboardChanged", "soundboardRemoved", "containerSorted",
-	"keyRecordingProgress", "currentSoundboardChanged", "flushRequested",
+	"currentSoundboardChanged", "flushRequested",
 	"updateStatusChanged", "updateInstallProgress", "soundsTransferProgress",
 	"play", "stop", "playing", "notPlaying", "playError", "playbackEvent",
 ] as const satisfies readonly (keyof Events)[];
@@ -189,6 +191,8 @@ export function createCommandActions(invoke: Invoke): CommandActions {
 		parsePath: path => call<string | null>(names.parsePath, { path }),
 		revealInExplorer: path => call<void>(names.revealInExplorer, { path }),
 
+		getUnavailableHotkeys: () => call<number[][]>(names.getUnavailableHotkeys),
+		retryHotkeys: () => call<number[][]>(names.retryHotkeys),
 		startKeyRecordingSession: () => call<KeyRecordingSession>(names.startKeyRecordingSession),
 		stopKeyRecordingSession: sessionId => fire(names.stopKeyRecordingSession, { sessionId }),
 		setTextInputActive: active => fire(names.setTextInputActive, { active }),

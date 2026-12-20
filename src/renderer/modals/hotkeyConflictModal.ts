@@ -1,15 +1,28 @@
 import { t } from "../../i18n";
 import Keys from "../../shared/keys";
+import type KeyRecorder from "../elements/keyRecorder";
+import { presentCommandError } from "../../ipc/commandError";
+import { showErrorModal } from "../util/errorModal";
 import Modal from "./modal";
-import type { HotkeyOwner } from "../util/hotkeyConflicts";
+import { findHotkeyConflicts, type HotkeyExclusion, type HotkeyOwner } from "../util/hotkeyConflicts";
 
-export type HotkeyConflictChoice = "keep" | "reassign" | "cancel";
-
-/** The dialog over a recording that is taken already: what else holds the combination, and
- * what becomes of those bindings. "Keep both" leaves them; "Reassign" gives the form the
- * order to clear them when it saves; "Cancel" gives the recording up, and the form puts the
- * combination the field held before back. Escape, the dimmer and closing answer "Cancel". */
 export default class HotkeyConflictModal extends Modal {
+
+	/** A later edit or clear owns its field even if the lookup finishes out of order. */
+	static async checkDraft(field: KeyRecorder, owner: HotkeyExclusion, previous: number[]): Promise<void> {
+		const candidate = field.keys;
+		try {
+			const conflicts = await findHotkeyConflicts(candidate, owner);
+			if (!field.isConnected || candidate !== field.keys || !conflicts.length) return;
+			field.keys = previous;
+			await new HotkeyConflictModal(candidate, conflicts).ask();
+		} catch (error) {
+			if (!field.isConnected || candidate !== field.keys) return;
+			field.keys = previous;
+			const fallback = t("errors.ipc.unknown");
+			showErrorModal(fallback, presentCommandError(error, fallback));
+		}
+	}
 
 	constructor(
 		private readonly keys: number[],
@@ -19,30 +32,12 @@ export default class HotkeyConflictModal extends Modal {
 		this.modalTitle = t("hotkeyConflict.title");
 	}
 
-	/** Opens the dialog and resolves with the user's choice. */
-	public ask(): Promise<HotkeyConflictChoice> {
+	public ask(): Promise<void> {
 		return new Promise(resolve => {
-			let settled = false;
-			const settle = (choice: HotkeyConflictChoice): void => {
-				if (settled) return;
-				settled = true;
-				this.close();
-				resolve(choice);
-			};
-
-			this.addEventListener("close", () => settle("cancel"), { once: true });
-
-			this.keepButton = Modal.getButton(t("hotkeyConflict.keepBoth"), () => settle("keep"));
-			this.reassignButton = Modal.getButton(t("hotkeyConflict.reassign"), () => settle("reassign"));
-			this.cancelButton = Modal.getButton(t("hotkeyConflict.cancel"), () => settle("cancel"));
-
+			this.addEventListener("close", () => resolve(), { once: true });
 			void this.open();
 		});
 	}
-
-	private keepButton!: HTMLButtonElement;
-	private reassignButton!: HTMLButtonElement;
-	private cancelButton!: HTMLButtonElement;
 
 	protected canCloseWithKey(): boolean {
 		return true;
@@ -78,6 +73,6 @@ export default class HotkeyConflictModal extends Modal {
 	}
 
 	protected getFooterButtons(): HTMLButtonElement[] {
-		return [this.cancelButton, this.reassignButton, this.keepButton];
+		return [Modal.getButton(t("common.ok"), () => this.close())];
 	}
 }

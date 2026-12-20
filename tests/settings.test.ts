@@ -160,12 +160,11 @@ describe("the settings tab", () => {
 		click(nth(`${form} ms-keyrecorder`, 0));
 		await settle();
 		expect(nth(`${form} ms-keyrecorder`, 0).classList.contains("recording")).toBe(true);
-		app.pressKeys([29, 45]);
-		expect(keysOf(nth(`${form} ms-keyrecorder`, 0))).toEqual(["Ctrl", "X"]);
+		document.dispatchEvent(new KeyboardEvent("keydown", { code: "ControlLeft", ctrlKey: true }));
+		expect(keysOf(nth(`${form} ms-keyrecorder`, 0))).toEqual(["Ctrl"]);
 		// The first Escape cancels the recording alone; the form stays, and nothing is saved
 		// of what it heard.
 		document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-		app.escapeKeys();
 		escape();
 		expect(isOpen()).toBe(true);
 		expect(nth(`${form} ms-keyrecorder`, 0).classList.contains("recording")).toBe(false);
@@ -182,7 +181,9 @@ describe("the settings tab", () => {
 		await settle();
 		await back();
 		expect(isOpen()).toBe(false);
-		expect(app.callsTo("stopKeyRecordingSession")).toHaveLength(1);
+		const stopped = app.callsTo("stopKeyRecordingSession");
+		expect(stopped).toHaveLength(2);
+		expect(stopped[0]).not.toEqual(stopped[1]);
 		expect(nth(`${form} ms-keyrecorder`, 1).classList.contains("recording")).toBe(false);
 	});
 
@@ -576,14 +577,11 @@ describe("the settings tab", () => {
 		expect(keysOf(ptt)).toEqual(["F13"]);
 		click(ptt);
 		await settle();
-		app.pressKeys([91, 107]);
-		expect(keysOf(ptt)).toEqual(["F13", "F24"]);
-		expect(app.callsTo("saveSettings")).toHaveLength(0);
-		// Every key is back up: the recording is over, and saved.
-		app.releaseKeys([91, 107]);
+		document.dispatchEvent(new KeyboardEvent("keydown", { code: "F24", ctrlKey: true }));
+		expect(keysOf(ptt)).toEqual(["Ctrl", "F24"]);
 		await settle();
-		expect(patches()).toEqual([{ pttKeys: [91, 107] }]);
-		expect(app.savedSettings().pttKeys).toEqual([91, 107]);
+		expect(patches()).toEqual([{ pttKeys: [29, 107] }]);
+		expect(app.savedSettings().pttKeys).toEqual([29, 107]);
 		// Cleared: saved as no keys.
 		app.clearHistory();
 		click(one(".keyrecorder-clear", ptt));
@@ -596,53 +594,37 @@ describe("the settings tab", () => {
 		app.clearHistory();
 		click(nth(`${form} ms-keyrecorder`, 2));
 		await settle();
-		app.releaseKeys([61]);
+		document.dispatchEvent(new KeyboardEvent("keydown", { code: "F3", shiftKey: true }));
 		await settle();
 		expect(patches()).toEqual([{
-			quickActionKeys: { stopSounds: [42, 44], playRandomSound: [60], toggleKeybinds: [61] },
+			quickActionKeys: { stopSounds: [42, 44], playRandomSound: [60], toggleKeybinds: [42, 61] },
 		}]);
 		// Cleared: the action is left out of the map.
 		app.clearHistory();
 		click(one(".keyrecorder-clear", nth(`${form} ms-keyrecorder`, 0)));
 		await settle();
-		expect(patches()).toEqual([{ quickActionKeys: { playRandomSound: [60], toggleKeybinds: [61] } }]);
-		expect(app.savedSettings().quickActionKeys).toEqual({ playRandomSound: [60], toggleKeybinds: [61] });
+		expect(patches()).toEqual([{ quickActionKeys: { playRandomSound: [60], toggleKeybinds: [42, 61] } }]);
+		expect(app.savedSettings().quickActionKeys).toEqual({ playRandomSound: [60], toggleKeybinds: [42, 61] });
 	});
 
-	test("a quick action recorded over a taken combination is saved on Keep both, and not on Cancel", async () => {
+	test("a taken combination stays with its original sound", async () => {
 		app.clearHistory();
 		await openSettings();
 		// The field of "Toggle sound overlap": free, and "Applause" holds what is about to be recorded.
 		const overlap = nth(`${form} ms-keyrecorder`, 3);
 		click(overlap);
 		await settle();
-		app.releaseKeys([59]);
+		document.dispatchEvent(new KeyboardEvent("keydown", { code: "F1" }));
 		await settle();
 		// "Applause" holds F1: the form asks what becomes of it.
 		const dialog = lastConflict();
 		expect(textOf(".hotkey-conflict-name", dialog)).toBe("Applause");
 		expect(app.callsTo("saveSettings")).toHaveLength(0);
-		// Cancel: the field is what it held, and nothing is written.
-		click(byText("button", "Отмена", dialog));
+		expect(all(".modal-footer button", dialog)).toHaveLength(1);
+		click(one(".modal-footer button", dialog));
 		await settle();
 		expect(keysOf(overlap)).toEqual([]);
 		expect(app.callsTo("saveSettings")).toHaveLength(0);
-
-		// Recorded again, and kept both: the action takes the combination in, and Applause keeps it.
-		app.clearHistory();
-		click(overlap);
-		await settle();
-		app.releaseKeys([59]);
-		await settle();
-		// The dialog of the question before is still going away: the last one is this question's.
-		const again = lastConflict();
-		expect(again).not.toBe(dialog);
-		click(byText("button", "Оставить оба", again));
-		await settle();
-		expect(patches()).toEqual([{
-			quickActionKeys: { playRandomSound: [60], toggleKeybinds: [61], toggleSoundOverlap: [59] },
-		}]);
-		expect(keysOf(overlap)).toEqual(["F1"]);
 		expect((await window.actions.getPlayable("s-applause"))!.data.keys).toEqual([59]);
 		await back();
 	});

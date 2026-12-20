@@ -8,6 +8,7 @@
 
 ### Start here
 
+- [Windows hotkey roadmap](../roadmap/11-unified-hotkeys.md) (Russian).
 - [Build, test and package](build.md) — prerequisites, checks, installers and release verification.
 - [User guide](../en/guide.md) — how the application is used.
 - [Profiles and troubleshooting](../en/profile.md) — the profile layout and support information.
@@ -46,6 +47,7 @@ The Rust core owns audio, shortcut registration and the tray. Starting in the tr
 
 ### С чего начать
 
+- [ROADMAP-11 — Унификация горячих клавиш Windows](../roadmap/11-unified-hotkeys.md).
 - [Сборка, проверки и упаковка](build.md) — требования, команды, установщики и проверка релиза.
 - [Руководство](../ru/guide.md) — как пользоваться приложением.
 - [Профиль и решение проблем](../ru/profile.md) — состав профиля и информация для поддержки.

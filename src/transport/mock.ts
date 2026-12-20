@@ -104,9 +104,6 @@ export interface MockTransportOptions {
 	/** How long a sound lasts when `setDuration()` said nothing about it. */
 	defaultDurationMs?: number;
 	version?: string;
-	/** Whether the keyboard hook reports the keys of a recording session, as it does when it
-	 * started. Without it the window reads the keys itself. */
-	hookAvailable?: boolean;
 }
 
 /** What a group remembers between two launches. */
@@ -288,7 +285,6 @@ export class MockTransport implements Transport {
 	private readonly defaultDurationMs: number;
 	private readonly version: string;
 	private recordingSession: string | null = null;
-	private hookAvailable: boolean;
 	private zoomFactor = 1;
 	private maximized = false;
 	private tick: ReturnType<typeof setInterval> | null = null;
@@ -297,8 +293,7 @@ export class MockTransport implements Transport {
 		this.settingsValue = { ...defaultSettings(), ...options.settings };
 		this.deviceList = clone(options.devices ?? defaultDevices());
 		this.defaultDurationMs = options.defaultDurationMs ?? 4000;
-		this.version = options.version ?? "1.0.1";
-		this.hookAvailable = options.hookAvailable ?? true;
+		this.version = options.version ?? "1.0.2";
 
 		for (const spec of options.soundboards ?? demoLibrary) this.seedBoard(spec);
 		const boards = this.boards;
@@ -353,47 +348,9 @@ export class MockTransport implements Transport {
 		return this.sent.filter(event => event.name === name).map(event => event.payload as EventsMap[K]);
 	}
 
-	/** The id of the running recording session, which a test raises reports under. */
+	/** The token for the current suspension. */
 	recordingSessionId(): string | null {
 		return this.recordingSession;
-	}
-
-	/** Says whether the keyboard hook reports the keys of the sessions started from now on. */
-	setHookAvailable(available: boolean): void {
-		this.hookAvailable = available;
-	}
-
-	/** Simulates the keys pressed so far in the running recording session, as the keyboard
-	 * hook reports them while it runs. */
-	pressKeys(combination: number[]): void {
-		if (this.recordingSession === null) return;
-		this.emit("keyRecordingProgress", {
-			uuid: this.recordingSession, combination, completed: false, cancelled: false,
-		});
-	}
-
-	/** Simulates every key of the recording coming back up: as with the hook, the session ends
-	 * by itself with what was pressed. */
-	releaseKeys(combination: number[]): void {
-		const uuid = this.recordingSession;
-		if (uuid === null) return;
-		this.recordingSession = null;
-		this.emit("keyRecordingProgress", { uuid, combination, completed: true, cancelled: false });
-	}
-
-	/** Simulates an Escape going down under the session: as with the hook, the session is given
-	 * up at once, keeping nothing. */
-	escapeKeys(): void {
-		this.giveUpSession();
-	}
-
-	/** The running session, if there is one, reports itself as given up and is over: what an
-	 * Escape, a stop, or a session that starts over it does, as with the backend. */
-	private giveUpSession(): void {
-		const uuid = this.recordingSession;
-		if (uuid === null) return;
-		this.recordingSession = null;
-		this.emit("keyRecordingProgress", { uuid, combination: [], completed: false, cancelled: true });
 	}
 
 	/** The settings as they are saved. */
@@ -1341,15 +1298,16 @@ export class MockTransport implements Transport {
 			},
 			revealInExplorer: async () => {},
 
+			getUnavailableHotkeys: async () => [],
+			retryHotkeys: async () => [],
 			startKeyRecordingSession: async () => {
 				this.check("startKeyRecordingSession");
 				// One session at a time, as with the backend: the one that ran is given up.
-				this.giveUpSession();
 				this.recordingSession = newId();
-				return { sessionId: this.recordingSession, hookAvailable: this.hookAvailable };
+				return { sessionId: this.recordingSession };
 			},
 			stopKeyRecordingSession: sessionId => this.fire("stopKeyRecordingSession", [sessionId], () => {
-				if (this.recordingSession === sessionId) this.giveUpSession();
+				if (this.recordingSession === sessionId) this.recordingSession = null;
 			}),
 			setTextInputActive: () => undefined,
 

@@ -112,3 +112,22 @@ ms-keyrecorder .key {
     text-align: center;
     text-transform: uppercase;
 }
+
+.keyrecorder-status {
+    flex-basis: 100%;
+    font-size: 12px;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+
+.keyrecorder-retry {
+    background: transparent;
+    color: inherit;
+    border: 1px solid currentColor;
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+.keyrecorder-actions [hidden] {
+    display: none;
+}

@@ -48,6 +48,38 @@ pub trait HotkeyTarget: Send + Sync {
 // The checks of the fork
 // =====================================================================================
 
+/// Enabled shortcuts requested by the current profile, before Windows registration.
+pub fn requested_bindings(
+    settings: &SettingsData,
+    soundboards: &[SoundboardData],
+) -> Vec<Vec<u32>> {
+    fn collect(children: &[PlayableNode], out: &mut Vec<Vec<u32>>) {
+        for child in children {
+            out.push(child.keys().to_vec());
+            if let PlayableNode::Group(group) = child {
+                collect(&group.children, out);
+            }
+        }
+    }
+    let enabled = settings.action_is_on(ActionName::ToggleKeybinds);
+    let mut out = Vec::new();
+    for (action, chord) in &settings.quick_action_keys {
+        if enabled || *action == ActionName::ToggleKeybinds {
+            out.push(chord.clone());
+        }
+    }
+    if enabled {
+        for board in soundboards {
+            out.push(board.base.keys.clone());
+        }
+        if let Some(board) = current_soundboard(settings, soundboards) {
+            collect(&board.children, &mut out);
+        }
+    }
+    out.retain(|keys| !keys.is_empty());
+    out
+}
+
 /// The Win32 keys of a hotkey: what each of its keycodes stands for. `None` when one of them is
 /// not a keycode: such a hotkey is off, as it never matched in the fork either.
 fn win_keys(hotkey: &[u32]) -> Option<Vec<(u32, bool)>> {
@@ -176,35 +208,13 @@ impl HotkeyHandler {
         }
     }
 
-    pub(crate) fn bindings(&self) -> (Vec<Vec<u32>>, bool) {
-        fn collect(children: &[PlayableNode], out: &mut Vec<Vec<u32>>) {
-            for child in children {
-                out.push(child.keys().to_vec());
-                if let PlayableNode::Group(group) = child {
-                    collect(&group.children, out);
-                }
-            }
-        }
+    pub(crate) fn bindings(&self) -> (Vec<Vec<u32>>, bool, Option<(u32, u32)>) {
         let view = self.lock();
-        let enabled = view.settings.action_is_on(ActionName::ToggleKeybinds);
-        let mut out = Vec::new();
-        for (action, chord) in &view.settings.quick_action_keys {
-            if enabled || *action == ActionName::ToggleKeybinds {
-                out.push(chord.clone());
-            }
-        }
-        if enabled {
-            for board in &view.soundboards {
-                out.push(board.base.keys.clone());
-            }
-            if let Some(board) = current_soundboard(&view.settings, &view.soundboards) {
-                collect(&board.children, &mut out);
-            }
-        }
-        // A synthesized PTT chord must not activate its own playback binding.
-        let ptt = crate::chord(&view.settings.ptt_keys);
-        out.retain(|keys| !keys.is_empty() && (ptt.is_none() || crate::chord(keys) != ptt));
-        (out, view.settings.process_keys_on_release)
+        (
+            requested_bindings(&view.settings, &view.soundboards),
+            view.settings.process_keys_on_release,
+            crate::chord(&view.settings.ptt_keys),
+        )
     }
 
     /// The quick actions of the press, resolved from a view that is let go before the target
@@ -316,7 +326,6 @@ mod tests {
         assert!(!available(0x87));
         assert!(available(0x86));
         let session = input.start_recording().unwrap();
-        assert!(!session.hook_available);
         assert!(available(0x87));
         input.stop_recording(&session.session_id);
         assert!(!available(0x87));

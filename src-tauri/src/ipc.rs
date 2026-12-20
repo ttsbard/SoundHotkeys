@@ -60,6 +60,11 @@ pub mod command {
     pub const GET_DEFAULT_MOVE_PATH: &str = "get_default_move_path";
     pub const PARSE_PATH: &str = "parse_path";
     pub const REVEAL_IN_EXPLORER: &str = "reveal_in_explorer";
+    /// The keycodes of the assignments Windows would not register, as the last refresh of
+    /// the registrations reported them.
+    pub const GET_UNAVAILABLE_HOTKEYS: &str = "get_unavailable_hotkeys";
+    /// Asks for every registration again, and answers with what Windows still refuses.
+    pub const RETRY_HOTKEYS: &str = "retry_hotkeys";
     pub const START_KEY_RECORDING_SESSION: &str = "start_key_recording_session";
     pub const STOP_KEY_RECORDING_SESSION: &str = "stop_key_recording_session";
     pub const SET_TEXT_INPUT_ACTIVE: &str = "set_text_input_active";
@@ -152,6 +157,8 @@ pub const COMMANDS: &[&str] = &[
     command::GET_DEFAULT_MOVE_PATH,
     command::PARSE_PATH,
     command::REVEAL_IN_EXPLORER,
+    command::GET_UNAVAILABLE_HOTKEYS,
+    command::RETRY_HOTKEYS,
     command::START_KEY_RECORDING_SESSION,
     command::STOP_KEY_RECORDING_SESSION,
     command::SET_TEXT_INPUT_ACTIVE,
@@ -199,7 +206,6 @@ pub const BACKEND_EVENTS: &[&str] = &[
     "soundboardChanged",
     "soundboardRemoved",
     "containerSorted",
-    "keyRecordingProgress",
     "currentSoundboardChanged",
     "flushRequested",
     "updateStatusChanged",
@@ -229,6 +235,12 @@ pub mod error_code {
     /// The folder the sounds were to move into already holds sounds of its own: nothing is
     /// merged by itself.
     pub const STORAGE_MANUAL_TRANSFER: &str = "storage.manualTransferRequired";
+    /// A combination another assignment already holds; the save was refused and what held
+    /// it is named in the message. Nothing was moved: the owner keeps its keys.
+    pub const HOTKEY_CONFLICT: &str = "hotkeyConflict";
+    /// The combination was saved, but Windows would not register it: it fires nothing
+    /// until the registration is asked for again and granted.
+    pub const HOTKEY_UNAVAILABLE: &str = "hotkeyUnavailable";
 }
 
 /// What a command that fails rejects with: `{ code, message, retryable }`, the envelope the

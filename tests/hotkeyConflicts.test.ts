@@ -1,20 +1,8 @@
-/**
- * A recording that is taken already: the editors and the
- * settings form ask what becomes of the bindings it runs into — keep both, reassign, or give
- * the recording up. Nothing outside the form changes until the form saves; a cancelled form
- * leaves every binding as it is. The settings form saves as the change is made: there, what a
- * "Reassign" named outside the settings is cleared once that write went through.
- *
- * The tests share one window, so the bindings they change are ledgered: each test says what
- * it leaves behind for the next one.
- */
-
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import KeyRecorder from "../src/renderer/elements/keyRecorder";
-import type { KeyRecordingSession } from "../src/shared/interfaces";
-import { GroupModal, SoundboardModal } from "../src/renderer/modals";
+import { GroupModal } from "../src/renderer/modals";
 import {
-	all, byText, click, holdSaves, mountApp, one, recordingSession, reportRecording, settle, soundItem, textOf,
+	all, byText, click, mountApp, one, settle, soundItem,
 	type MockSeedSoundboard, type MockTransport,
 } from "./helpers/app";
 
@@ -25,12 +13,12 @@ let app!: MockTransport;
 const conflictSeed: MockSeedSoundboard[] = [
 	{
 		name: "Default", uuid: "board-default", children: [
-			{ sound: "Applause", uuid: "s-applause", keys: [59] },
+			{ sound: "Applause", uuid: "s-applause", keys: [79] },
 			{ sound: "Laugh", uuid: "s-laugh", keys: [91] },
 			{ sound: "Drum roll", uuid: "s-drum", keys: [60] },
 			{
 				group: "Reactions", uuid: "g-reactions", mode: "sequence", children: [
-					{ sound: "reaction_01", uuid: "r1", keys: [87] },
+					{ sound: "reaction_01", uuid: "r1", keys: [61007] },
 				],
 			},
 		],
@@ -102,23 +90,13 @@ const escapeDialog = async (): Promise<void> => {
 
 const dialogGone = (): Promise<void> => gone("ms-hotkeyconflictmodal");
 
-/** Starts a recording on a field and completes it with this combination, the way the backend
- * ends a session once every key is back up. */
-async function record(recorder: KeyRecorder, combination: number[]): Promise<void> {
-	vi.restoreAllMocks();
-	const holders: Array<(session: KeyRecordingSession) => void> = [];
-	vi.spyOn(window.actions, "startKeyRecordingSession").mockImplementation(() => new Promise(resolve => {
-		holders.push(resolve);
-	}));
-	click(recorder);
-	holders[0]!(recordingSession("conflict-session"));
-	await settle();
-	reportRecording("conflict-session", combination, "completed");
+async function record(recorder: KeyRecorder, code: string, ctrlKey = false): Promise<void> {
+	await recorder.start();
+	document.dispatchEvent(new KeyboardEvent("keydown", { code, ctrlKey, bubbles: true }));
 	await settle();
 }
 
 const keysOfPlayable = async (uuid: string): Promise<number[]> => (await window.actions.getPlayable(uuid))!.data.keys;
-const clearOf = (recorder: KeyRecorder): HTMLButtonElement => recorder.querySelector<HTMLButtonElement>(".keyrecorder-clear")!;
 
 const isOpenSettings = (): boolean => one("#panel-right").classList.contains("settings-open");
 const openSettings = async (): Promise<void> => {
@@ -139,307 +117,132 @@ beforeEach(async () => {
 	if (isOpenSettings()) await closeSettings();
 });
 
-describe("the editor of a sound", () => {
-	test("recording the combination the item holds already is no conflict", async () => {
+describe("conflicting registrations", () => {
+	test("a draft shortcut has no status caption and asks before discarding", async () => {
+		await openSoundEditor("Laugh");
+		const recorder = one<KeyRecorder>("ms-soundmodal ms-keyrecorder");
+		await record(recorder, "F11", true);
+		expect(recorder.keys).toEqual([29, 87]);
+		expect(one<HTMLElement>(".keyrecorder-status", recorder).hidden).toBe(true);
+		click(byText<HTMLButtonElement>("button", "Close", one(soundEditor)));
+		await settle();
+		const confirm = one("ms-confirmmodal");
+		click(byText<HTMLButtonElement>("button", "Discard", one(".modal-footer", confirm)));
+		await gone(soundEditor);
+		expect(await keysOfPlayable("s-laugh")).toEqual([91]);
+	});
+
+	test("excludes the edited owner and keeps a free combination in the draft", async () => {
 		await openSoundEditor("Applause");
 		const recorder = one<KeyRecorder>(`${soundEditor} ms-keyrecorder`);
-		await record(recorder, [59]);
-
-		// No dialog: the field is the binding's own, and nothing else holds the combination.
+		await record(recorder, "Numpad1");
 		expect(document.querySelector("ms-hotkeyconflictmodal")).toBeNull();
-		expect(recorder.keys).toEqual([59]);
+		expect(recorder.keys).toEqual([79]);
 		await closeEditor(soundEditor);
 	});
 
-	test("the dialog names what holds the combination and where it sits, and \"Keep both\" keeps both", async () => {
+	test("shows the sound and its board with no transfer or duplicate option", async () => {
 		await openSoundEditor("Laugh");
 		const recorder = one<KeyRecorder>(`${soundEditor} ms-keyrecorder`);
-		await record(recorder, [59]);
-
-		// "Applause" of the soundboard "Default".
-		const text = dialog().textContent ?? "";
-		expect(text).toContain("Applause");
-		expect(text).toContain("Default");
-
-		await choose("Keep both");
-		// The recording stays in the field, and the binding it ran into is not touched.
-		expect(recorder.keys).toEqual([59]);
-		expect(await keysOfPlayable("s-applause")).toEqual([59]);
-
-		click(byText<HTMLButtonElement>("button", "Save", one(soundEditor)));
-		await gone(soundEditor);
-		// Both bindings hold the combination now.
-		expect(await keysOfPlayable("s-laugh")).toEqual([59]);
-		expect(await keysOfPlayable("s-applause")).toEqual([59]);
-	});
-
-	test("\"Cancel\" gives the field what it held, and the first Escape answers the dialog alone", async () => {
-		await openSoundEditor("Laugh");
-		const recorder = one<KeyRecorder>(`${soundEditor} ms-keyrecorder`);
-		await record(recorder, [60]);
-		expect(dialog().textContent).toContain("Drum roll");
-
-		await escapeDialog();
-		// The field holds what it held when the recording began, and the editor is still open:
-		// Escape went to the dialog, not to it.
-		expect(recorder.keys).toEqual([59]);
-		expect(one(soundEditor)).toBeDefined();
-		await dialogGone();
-
-		await closeEditor(soundEditor);
-		// Nothing was saved.
-		expect(await keysOfPlayable("s-drum")).toEqual([60]);
-		expect(await keysOfPlayable("s-laugh")).toEqual([59]);
-	});
-
-	test("\"Reassign\" waits for the save: a cancelled form leaves the binding, a saved one clears it", async () => {
-		// While the form is open, the plan is only a plan.
-		await openSoundEditor("Laugh");
-		await record(one<KeyRecorder>(`${soundEditor} ms-keyrecorder`), [60]);
-		await choose("Reassign");
-		expect(await keysOfPlayable("s-drum")).toEqual([60]);
-
-		await closeEditor(soundEditor);
-		// The form did not save: the binding keeps its keys.
-		expect(await keysOfPlayable("s-drum")).toEqual([60]);
-
-		await openSoundEditor("Laugh");
-		await record(one<KeyRecorder>(`${soundEditor} ms-keyrecorder`), [60]);
-		await choose("Reassign");
-		click(byText<HTMLButtonElement>("button", "Save", one(soundEditor)));
-		await gone(soundEditor);
-		expect(await keysOfPlayable("s-drum")).toEqual([]);
-		expect(await keysOfPlayable("s-laugh")).toEqual([60]);
-	});
-
-	test("the quick actions count in, and are said to sit in the settings", async () => {
-		await openSoundEditor("Laugh");
-		await record(one<KeyRecorder>(`${soundEditor} ms-keyrecorder`), [29, 57]);
-
-		const text = dialog().textContent ?? "";
-		expect(text).toContain("Stop all sounds");
-		expect(text).toContain("Settings");
-
-		await choose("Keep both");
-		click(byText<HTMLButtonElement>("button", "Save", one(soundEditor)));
-		await gone(soundEditor);
-		// Both keep what they have.
-		expect((await window.actions.getSettings()).quickActionKeys.stopSounds).toEqual([29, 57]);
-		expect(await keysOfPlayable("s-laugh")).toEqual([29, 57]);
-	});
-});
-
-describe("the editor of a group", () => {
-	test("a recording over a taken combination asks, and a form closed without saving changes nothing", async () => {
-		const editor = new GroupModal();
-		void editor.openForEdit("g-reactions");
-		await settle();
-		await record(one<KeyRecorder>(`${groupEditor} ms-keyrecorder`), [59]);
-
+		await record(recorder, "Numpad1");
 		expect(dialog().textContent).toContain("Applause");
-
-		await choose("Keep both");
-		await closeEditor(groupEditor);
-		expect(await keysOfPlayable("g-reactions")).toEqual([]);
+		expect(dialog().textContent).toContain("Default");
+		expect(all(".modal-footer button", dialog())).toHaveLength(1);
+		expect(recorder.keys).toEqual([91]);
+		await choose("OK");
+		await closeEditor(soundEditor);
+		expect(await keysOfPlayable("s-applause")).toEqual([79]);
+		expect(await keysOfPlayable("s-laugh")).toEqual([91]);
 	});
-});
 
-describe("the editor of a soundboard", () => {
-	const openSoundboardEditor = async (name: string): Promise<void> => {
-		byText<HTMLElement>("ms-soundboardlist ms-soundboard .title", name)
+	test("a group cannot take a command", async () => {
+		void new GroupModal().openForEdit("g-reactions");
+		await settle();
+		const recorder = one<KeyRecorder>(`${groupEditor} ms-keyrecorder`);
+		await record(recorder, "Space", true);
+		expect(dialog().textContent).toContain("Settings");
+		expect(recorder.keys).toEqual([]);
+		await escapeDialog();
+		await dialogGone();
+		await closeEditor(groupEditor);
+	});
+
+	test("dedicated End conflicts with a nested legacy End", async () => {
+		byText<HTMLElement>("ms-soundboardlist ms-soundboard .title", "Field")
 			.closest("ms-soundboard")!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
 		await settle();
-		expect(one(soundboardEditor)).toBeDefined();
-	};
-
-	test("a recording over a sound of another soundboard asks, and \"Cancel\" gives the field what it held", async () => {
-		await openSoundboardEditor("Field");
 		const recorder = one<KeyRecorder>(`${soundboardEditor} ms-keyrecorder`);
-		await record(recorder, [87]);
-
-		// "reaction_01" of the soundboard "Default", reached inside its group.
-		const text = dialog().textContent ?? "";
-		expect(text).toContain("reaction_01");
-		expect(text).toContain("Default");
-
-		await escapeDialog();
-		// The field holds what the soundboard was opened with.
+		await record(recorder, "End");
+		expect(dialog().textContent).toContain("reaction_01");
 		expect(recorder.keys).toEqual([88]);
-		await dialogGone();
-
+		await choose("OK");
 		await closeEditor(soundboardEditor);
-		expect(await keysOfPlayable("r1")).toEqual([87]);
+		expect(await keysOfPlayable("r1")).toEqual([61007]);
 	});
 
-	test("\"Reassign\" clears the sound only once the soundboard is saved", async () => {
-		await openSoundboardEditor("Field");
-		await record(one<KeyRecorder>(`${soundboardEditor} ms-keyrecorder`), [87]);
-		await choose("Reassign");
-
-		// Not saved yet, nothing cleared.
-		expect(await keysOfPlayable("r1")).toEqual([87]);
-
-		click(byText<HTMLButtonElement>("button", "Save", one(soundboardEditor)));
-		await gone(soundboardEditor);
-		expect(await keysOfPlayable("r1")).toEqual([]);
-		expect((await window.actions.getSoundboard("board-field")).soundboard.keys).toEqual([87]);
-	});
-});
-
-describe("the settings form", () => {
-	test("\"Reassign\" saves the combination at once, and clears the sound once that save went through", async () => {
+	test("a command cannot displace a sound, even on Escape", async () => {
 		await openSettings();
-		const stopSounds = quickRecorder(0);
-		expect(stopSounds.keys).toEqual([29, 57]);
-		await record(stopSounds, [59]);
-
-		const text = dialog().textContent ?? "";
-		expect(text).toContain("Applause");
-		expect(text).toContain("Default");
-
-		// The write the answer asks for is held on its way: nothing outside the settings is
-		// touched before it went through.
-		const holders = holdSaves();
-		await choose("Reassign");
-		expect(stopSounds.keys).toEqual([59]);
-		expect(holders).toHaveLength(1);
-		expect(await keysOfPlayable("s-applause")).toEqual([59]);
-
-		// Gone through: the action has the combination, and the sound gives its keys up.
-		holders[0]!();
-		await settle();
-		expect((await window.actions.getSettings()).quickActionKeys.stopSounds).toEqual([59]);
-		expect(await keysOfPlayable("s-applause")).toEqual([]);
-		vi.restoreAllMocks();
+		app.clearHistory();
+		await record(quickRecorder(0), "Numpad1");
+		expect(dialog().textContent).toContain("Applause");
+		await escapeDialog();
+		await dialogGone();
+		expect(isOpenSettings()).toBe(true);
+		expect(quickRecorder(0).keys).toEqual([29, 57]);
+		expect(app.callsTo("saveSettings")).toHaveLength(0);
+		expect(app.callsTo("editPlayable")).toHaveLength(0);
 		await closeSettings();
 	});
 
-	test("a refused save clears nothing outside the settings, and gives the field what it held", async () => {
+	test("shows the legacy End warning but no F12 caption without rewriting the profile", async () => {
 		await openSettings();
-		// "Stop all sounds" holds F1 now, as the test before saved it; the soundboard "Field"
-		// holds F11, as its editor saved before, and keeps it.
-		const stopSounds = quickRecorder(0);
-		expect(stopSounds.keys).toEqual([59]);
-		app.failNext("saveSettings", { code: "settings.saveFailed", message: "Settings.json is locked by another process", retryable: true });
-		await record(stopSounds, [87]);
-		expect(dialog().textContent).toContain("Field");
-		await choose("Reassign");
+		const recorder = quickRecorder(0);
+		app.clearHistory();
+		recorder.keys = [61007];
 		await settle();
-
-		// Said, and nothing saved: the field is what it held, the settings as they were, and
-		// the soundboard keeps its keys.
-		const message = all("ms-messagemodal").at(-1)!;
-		expect(textOf(".modal-body p", message)).toBe("The settings could not be saved.");
-		expect(stopSounds.keys).toEqual([59]);
-		expect((await window.actions.getSettings()).quickActionKeys.stopSounds).toEqual([59]);
-		expect((await window.actions.getSoundboard("board-field")).soundboard.keys).toEqual([87]);
-		click(byText("button", "OK", message));
+		expect(recorder.textContent).toContain("This is End");
+		recorder.keys = [29, 88];
 		await settle();
+		expect(recorder.textContent).not.toContain("debugging");
+		recorder.keys = [79];
+		await settle();
+		expect(recorder.textContent).toContain("other apps");
+		expect(app.callsTo("saveSettings")).toHaveLength(0);
 		await closeSettings();
 	});
 
-	test("a change of the form that is not saved yet counts in: an action cleared here is no conflict any more", async () => {
-		await openSettings();
-		// Cleared here, while the write of it is held: only the form knows — the backend still
-		// has the combination on "Stop all sounds".
-		const holders = holdSaves();
-		click(clearOf(quickRecorder(0)));
-		expect(quickRecorder(0).keys).toEqual([]);
-		expect(holders).toHaveLength(1);
-		await record(quickRecorder(1), [59]);
-		// The form is what the field is asked against, and the form has the action cleared.
-		expect(document.querySelector("ms-hotkeyconflictmodal")).toBeNull();
-		holders[0]!();
-		await settle();
-		expect((await window.actions.getSettings()).quickActionKeys).toEqual({ playRandomSound: [59] });
-		vi.restoreAllMocks();
-		await closeSettings();
-	});
-
-	test("\"Reassign\" clears the sound once the combination is the action's as saved, though its write waited behind another and changed before it went out", async () => {
-		// "Laugh" and "Keybinds" hold one combination between them.
-		await window.actions.saveSettings({
-			quickActionKeys: { ...app.savedSettings().quickActionKeys, toggleKeybinds: [29, 57] },
+	test("only the enable shortcut remains reserved while shortcuts are off", async () => {
+		const saved = app.savedSettings();
+		vi.spyOn(window.actions, "getSettings").mockResolvedValue({
+			...saved, quickActionStates: { toggleKeybinds: false },
+			quickActionKeys: { stopSounds: [29, 57], toggleKeybinds: [29, 37] },
 		});
 		await openSettings();
-		// A write of another field is on its way: what the answer below asks for waits behind it.
-		// The launch with Windows is off until now, and is switched on — it is the first
-		// togglable field of the form.
-		const holders = holdSaves();
-		click(all(`${settingsForm} ms-toggler`)[0]!);
-		expect(holders).toHaveLength(1);
-		await record(quickRecorder(0), [29, 57]);
-		const text = dialog().textContent ?? "";
-		expect(text).toContain("Laugh");
-		expect(text).toContain("Keybinds");
-		await choose("Reassign");
-		// Asked for, not written yet: nothing gives its binding up.
-		expect(quickRecorder(0).keys).toEqual([29, 57]);
-		expect(await keysOfPlayable("s-laugh")).toEqual([29, 57]);
-
-		// "Keybinds", to be cleared by the same write, gets another combination before that
-		// write goes out.
-		await record(quickRecorder(2), [92]);
-		expect(quickRecorder(2).keys).toEqual([92]);
-		expect(await keysOfPlayable("s-laugh")).toEqual([29, 57]);
-
-		// Gone through: "Stop all sounds" has the combination, "Keybinds" its new one, and
-		// "Laugh" gives its keys up.
-		holders[0]!();
+		quickRecorder(2).keys = [29, 37];
 		await settle();
-		expect((await window.actions.getSettings()).quickActionKeys)
-			.toEqual({ playRandomSound: [59], stopSounds: [29, 57], toggleKeybinds: [92] });
-		expect(await keysOfPlayable("s-laugh")).toEqual([]);
-
-		// For the tests that follow: the two actions unbound again.
-		click(clearOf(quickRecorder(0)));
-		click(clearOf(quickRecorder(2)));
-		await settle();
-		expect((await window.actions.getSettings()).quickActionKeys).toEqual({ playRandomSound: [59] });
-		vi.restoreAllMocks();
+		expect(quickRecorder(0).textContent).toContain("Disabled");
+		expect(quickRecorder(2).textContent).toContain("Active");
 		await closeSettings();
 	});
 
-	test("Escape answers the conflict dialog alone, and \"Cancel\" gives the field what it held", async () => {
+	test("an unavailable command can retry without changing the saved keys", async () => {
+		const read = vi.spyOn(window.actions, "getUnavailableHotkeys").mockResolvedValue([[3613, 57]]);
+		const retry = vi.spyOn(window.actions, "retryHotkeys").mockImplementation(async () => {
+			read.mockResolvedValue([]);
+			return [];
+		});
 		await openSettings();
-		const toggleKeybinds = quickRecorder(2);
-		await record(toggleKeybinds, [59]);
-
-		// "Play random sound" holds the combination, as the test before saved it.
-		const text = dialog().textContent ?? "";
-		expect(text).toContain("Play random sound");
-		expect(text).toContain("Settings");
-
-		await escapeDialog();
-		// The field is what it was, and the form is still open.
-		expect(toggleKeybinds.keys).toEqual([]);
-		expect(isOpenSettings()).toBe(true);
-		await dialogGone();
+		const field = quickRecorder(0);
+		const button = one<HTMLButtonElement>(".keyrecorder-retry", field);
+		expect(button.hidden).toBe(false);
+		expect(field.textContent).toContain("Unavailable");
+		click(button);
+		await settle();
+		expect(retry).toHaveBeenCalledOnce();
+		expect(field.isRecording).toBe(false);
+		expect(button.hidden).toBe(true);
+		expect(field.textContent).toContain("Active");
+		expect(field.keys).toEqual([29, 57]);
 		await closeSettings();
 	});
-});
-
-test("a sound can be rebound from webview keys when the hook is unavailable", async () => {
-	app.setHookAvailable(false);
-	try {
-		await openSoundEditor("Laugh");
-		const field = one<KeyRecorder>(soundEditor + " ms-keyrecorder");
-		click(one(".keyrecorder-indicator", field));
-		await settle();
-		const key = (type: string, code: string) =>
-			document.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true, cancelable: true }));
-		expect(key("keydown", "ControlLeft")).toBe(false);
-		key("keydown", "F5");
-		expect(all(".key", field).map(k => k.textContent)).toEqual(["Ctrl", "F5"]);
-		key("keyup", "F5");
-		expect(field.isRecording).toBe(true);
-		key("keyup", "ControlLeft");
-		await settle();
-		expect(field.isRecording).toBe(false);
-		click(byText<HTMLButtonElement>("button", "Save", one(soundEditor)));
-		await gone(soundEditor);
-		expect(await keysOfPlayable("s-laugh")).toEqual([29, 63]);
-	} finally {
-		app.setHookAvailable(true);
-	}
 });

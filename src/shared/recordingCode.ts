@@ -19,20 +19,27 @@ row(3653, "Pause IntlBackslash");
 row(3675, "MetaLeft MetaRight ContextMenu");
 
 const navigation = new Map([
-	["Home", 3655], ["ArrowUp", 57416], ["PageUp", 3657], ["ArrowLeft", 57419],
-	["ArrowRight", 57421], ["End", 3663], ["ArrowDown", 57424], ["PageDown", 3665],
-	["Insert", 3666], ["Delete", 3667],
+	["Home", 199], ["ArrowUp", 200], ["PageUp", 201], ["ArrowLeft", 203],
+	["ArrowRight", 205], ["End", 207], ["ArrowDown", 208], ["PageDown", 209],
+	["Insert", 210], ["Delete", 211], ["Clear", 57420],
 ]);
 
-/** The profile code of a key as it goes down, in the format of `ms_core::keys::by_vk`: what a
- * recorder without a hook saves. Asked of the keydown alone: the code is the key's to keep,
- * and its keyup is found by the physical `event.code`, never coded again — a key of the
- * numeric keypad comes up under another `key` when Num Lock was toggled under it. */
+/** Use the navigation meaning Windows delivered, including Shift inversions. */
+export function isNumpadNavigation(event: KeyboardEvent): boolean {
+	return event.code.startsWith("Numpad") && navigation.has(event.key);
+}
+
 export function recordingCode(event: KeyboardEvent): number | undefined {
-	// With Num Lock off Windows reports a non-extended navigation key.
-	if (event.code === "Numpad5" && event.key === "Clear") return 57420;
-	if (event.code.startsWith("Numpad") && navigation.has(event.key)) {
-		return 0xee00 + (navigation.get(event.key)! & 0xff);
-	}
+	if (isNumpadNavigation(event)) return undefined;
+	if (event.code === "NumpadEnter") return codes.get("Enter");
 	return codes.get(event.code) ?? navigation.get(event.code);
+}
+
+export function modifiers(event: KeyboardEvent): number[] {
+	const result: number[] = [];
+	if (event.ctrlKey) result.push(29);
+	if (event.altKey) result.push(56);
+	if (event.shiftKey) result.push(42);
+	if (event.metaKey) result.push(3675);
+	return result;
 }

@@ -360,7 +360,12 @@ function addElementListeners(): void {
 	});
 
 	enableKeybindsToggler.onToggle.addHandler(() => {
-		void window.actions.executeQuickAction("toggleKeybinds");
+		const requested = enableKeybindsToggler.isOn;
+		void window.actions.executeQuickAction("toggleKeybinds").catch(error => {
+			if (enableKeybindsToggler.isOn === requested) enableKeybindsToggler.isOn = !requested;
+			const fallback = t("errors.settings.saveFailed");
+			void new MessageModal(fallback, presentCommandError(error, fallback), true).open();
+		});
 	});
 
 	loopSoundsToggler.onToggle.addHandler(() => {

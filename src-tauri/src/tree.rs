@@ -216,6 +216,8 @@ pub fn fresh_copy(playable: &PlayableNode) -> PlayableNode {
 
 fn fresh_uuids(playable: &mut PlayableNode) {
     playable.base_mut().uuid = Uuid::new_v4().to_string();
+    // A copy must not take over the shortcut of its original.
+    playable.base_mut().keys.clear();
     match playable {
         PlayableNode::Group(group) => {
             // A copy starts before its first launch.

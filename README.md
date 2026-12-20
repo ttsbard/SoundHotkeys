@@ -26,7 +26,7 @@ SoundHotkeys focuses on three things that set it apart from other open-source so
 
 | Project | Stack & License | Release | Interface | Groups / One-Key Multi-Clip | Folder Sync |
 | --- | --- | --- | --- | --- | --- |
-| **SoundHotkeys 2.0.0** | Rust, Tauri 2 · GPL-3.0 | NSIS installer + signed updates | Minimalist cards & boards | **5 modes**, nested groups, saved cycle progress, skip busy | Auto-sync with linked folders |
+| **SoundHotkeys** | Rust, Tauri 2 · GPL-3.0 | NSIS installer + signed updates | Minimalist cards & boards | **5 modes**, nested groups, saved cycle progress, skip busy | Auto-sync with linked folders |
 | [SoundDeck](https://github.com/Mantuoum/SoundDeck) | Rust, `egui`, WASAPI · MIT | Portable `.zip` | Dense utility UI | Bins (random without immediate repeat only) | No (JSON backup) |
 | [RustPad](https://github.com/Atripov/rustpad) | Rust, `egui`, `cpal` · MIT | Source-only (alpha) | Soundpad-style table & editors | `.spl` categories (random via pipe/CLI) | No (`.spl` import) |
 | [Voxpad](https://github.com/L-at-nnes/Voxpad) | Rust, Slint, `cpal` · GPL-3.0 | Portable `.zip` | Dense native UI (rail, inspector) | Tags & *Play all* for whole board | Manual folder rescan |
@@ -66,7 +66,7 @@ SoundHotkeys is licensed under [GNU GPL v3 only](LICENSE). Third-party notices a
 
 | Проект | Стек и лицензия | Релиз | Интерфейс | Группы / 1 клавиша на серию | Связь с папками |
 | --- | --- | --- | --- | --- | --- |
-| **SoundHotkeys 2.0.0** | Rust, Tauri 2 · GPL-3.0 | NSIS-установщик + обновления с подписью | Минималистичные панели и карточки | **5 режимов**, вложенность, сохранение прогресса, пропуск занятой | Автосинхронизация с папками |
+| **SoundHotkeys** | Rust, Tauri 2 · GPL-3.0 | NSIS-установщик + обновления с подписью | Минималистичные панели и карточки | **5 режимов**, вложенность, сохранение прогресса, пропуск занятой | Автосинхронизация с папками |
 | [SoundDeck](https://github.com/Mantuoum/SoundDeck) | Rust, `egui`, WASAPI · MIT | Портативный `.zip` | Плотный утилитарный (`egui`) | Bins (только случайный выбор без повтора подряд) | Нет (JSON-бэкап) |
 | [RustPad](https://github.com/Atripov/rustpad) | Rust, `egui`, `cpal` · MIT | Только из исходников (alpha) | Клон Soundpad (таблицы, редакторы) | Категории `.spl` (случайный запуск через pipe/CLI) | Нет (импорт `.spl`) |
 | [Voxpad](https://github.com/L-at-nnes/Voxpad) | Rust, Slint, `cpal` · GPL-3.0 | Портативный `.zip` | Плотный нативный (рельса, инспектор) | Теги и *Play all* для всей доски | Ручное пересканирование |

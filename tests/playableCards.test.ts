@@ -71,13 +71,13 @@ const closeEditor = async (): Promise<void> => {
 };
 
 describe("the card of a sound", () => {
-	test("opens its editor from the title and from the shortcut, with one command and no recording", async () => {
+	test("opens its editor from the title and from the shortcut, reads shortcut status without recording", async () => {
 		const card = soundItem("Applause");
 		app.clearHistory();
 		click(one("button.card-edit span", card));
 		await settle();
 		expect(one("ms-soundmodal")).toBeDefined();
-		expect(app.calls.map(call => call.name)).toEqual(["getPlayable"]);
+		expect(app.calls.map(call => call.name)).toEqual(["getPlayable", "getSettings", "getUnavailableHotkeys"]);
 		expect(app.callsTo("play")).toEqual([]);
 		expect(app.callsTo("startKeyRecordingSession")).toEqual([]);
 		await closeEditor();
@@ -87,7 +87,7 @@ describe("the card of a sound", () => {
 		click(one(".desc", card));
 		await settle();
 		expect(one("ms-soundmodal")).toBeDefined();
-		expect(app.calls.map(call => call.name)).toEqual(["getPlayable"]);
+		expect(app.calls.map(call => call.name)).toEqual(["getPlayable", "getSettings", "getUnavailableHotkeys"]);
 		await closeEditor();
 	});
 

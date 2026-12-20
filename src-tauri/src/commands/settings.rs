@@ -7,6 +7,7 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::autostart;
 use crate::commands::on_core_result;
+use crate::hotkey_conflicts::{self, HotkeyClaim};
 use crate::ipc::CommandError;
 use crate::state::{App, AppState, Core};
 
@@ -15,6 +16,8 @@ impl Core {
     /// names replaces what was saved, a field of it as a whole — the map of the quick actions
     /// included; what it leaves out is as it was. Resolves once the settings are written; a
     /// rejection means nothing was saved, and the settings are as they were.
+    ///
+    /// Validate only changed bindings and register before writing any profile data.
     pub fn save_settings(&mut self, draft: Map<String, Value>) -> Result<(), CommandError> {
         check_draft(&draft)?;
         let mut merged = serde_json::to_value(self.settings()).map_err(CommandError::unknown)?;
@@ -22,9 +25,50 @@ impl Core {
         if let Some(object) = merged.as_object_mut() {
             object.extend(draft);
         }
-        let settings = serde_json::from_value(merged).map_err(CommandError::unknown)?;
-        self.set_settings(true, |current| *current = settings)
-            .map_err(CommandError::settings_save_failed)
+        let settings: SettingsData =
+            serde_json::from_value(merged).map_err(CommandError::unknown)?;
+        let before = self.settings();
+        // What the draft changes to a combination that is not empty is what the rules are
+        // asked of; clearing an action, or a draft that leaves it as it is, is not.
+        let mut claims = Vec::new();
+        for action in ActionName::ALL {
+            let new_keys = settings.quick_action_keys.get(&action);
+            if new_keys == before.quick_action_keys.get(&action) {
+                continue;
+            }
+            let Some(keys) = new_keys.filter(|keys| !keys.is_empty()) else {
+                continue;
+            };
+            hotkey_conflicts::validate_new_hotkey(keys)?;
+            let claim = HotkeyClaim::Action(action);
+            if let Some(owner) =
+                hotkey_conflicts::find_conflict(&settings, &self.soundboards, &claim, keys)
+            {
+                return Err(hotkey_conflicts::conflict_error(keys, &owner));
+            }
+            claims.push((action, keys.clone()));
+        }
+        let enabling = !before.action_is_on(ActionName::ToggleKeybinds)
+            && settings.action_is_on(ActionName::ToggleKeybinds);
+        if enabling {
+            hotkey_conflicts::check_activation(&settings, &self.soundboards)?;
+        }
+        let probing = !claims.is_empty();
+        if probing {
+            let unavailable = self.control.update(&settings, &self.soundboards);
+            if let Some((_, keys)) = claims
+                .iter()
+                .find(|(_, keys)| hotkey_conflicts::is_unavailable(&unavailable, keys))
+            {
+                self.refresh_registrations();
+                return Err(hotkey_conflicts::unavailable_error(keys));
+            }
+        }
+        let result = self.set_settings(true, |current| *current = settings);
+        if result.is_err() && probing {
+            self.refresh_registrations();
+        }
+        result.map_err(CommandError::settings_save_failed)
     }
 }
 

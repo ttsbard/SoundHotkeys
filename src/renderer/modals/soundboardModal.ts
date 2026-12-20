@@ -4,7 +4,6 @@ import { KeysRecordedArgs } from "../../shared/interfaces";
 import { ISoundboardData } from "../../shared/models/dataInterfaces";
 import { FileSelector, KeyRecorder, Slider, TextField } from "../elements";
 import { HotkeyConflictModal, MessageModal, Modal } from "../modals";
-import { applyReassignments, findHotkeyConflicts, HotkeyOwner } from "../util/hotkeyConflicts";
 import { confirmDiscardChanges, sameKeySequence } from "../util/discardConfirmation";
 import Utils from "../util/utils";
 
@@ -20,10 +19,6 @@ export default class SoundboardModal extends Modal {
 	private isNew = false;
 	private canRemove = false;
 	private saving = false;
-	/** The bindings a "Reassign" in the conflict dialog named, to clear once this form saves.
-	 * While it does not, nothing outside the form changes: a cancelled form leaves them as they
-	 * are. A recording that ends replaces the plan, and so does a cleared field. */
-	private pendingReassignments: HotkeyOwner[] = [];
 	/** True while the conflict dialog is open on top: the editor must not react to Escape, so
 	 * the first one answers the dialog alone. */
 	private resolvingConflict = false;
@@ -72,10 +67,9 @@ export default class SoundboardModal extends Modal {
 
 		// What the recording heard is the draft of the field: whether it may stay is said now,
 		// not on the save.
-		this.keysElement.onRecorded.addHandler(({ keys, previousKeys }: KeysRecordedArgs) => {
-			void this.resolveKeysRecorded(keys, previousKeys);
+		this.keysElement.onRecorded.addHandler(({ previousKeys }: KeysRecordedArgs) => {
+			void this.resolveKeysRecorded(previousKeys);
 		});
-		this.keysElement.onClear.addHandler(() => { this.pendingReassignments = []; });
 
 		return [
 			this.nameElement,
@@ -145,23 +139,11 @@ export default class SoundboardModal extends Modal {
 		this.removeButton.style.display = !this.canRemove || this.isNew ? "none" : "";
 	}
 
-	/** A recording ended and the field holds what it heard: what else holds the combination
-	 * says whether it can stay. The plan made for the combination before is off either way:
-	 * the field holds a new one now, or nothing. */
-	private async resolveKeysRecorded(keys: number[], previousKeys: number[]): Promise<void> {
+	private async resolveKeysRecorded(previousKeys: number[]): Promise<void> {
 		if (!this.loadedSoundboard) return;
-		this.pendingReassignments = [];
-		if (keys.length === 0) return;
-		const conflicts = await findHotkeyConflicts(keys, { kind: "soundboard", uuid: this.loadedSoundboard.uuid });
-		if (conflicts.length === 0) return;
-
-		// While the question is up, the editor does not answer Escape: the first one goes to
-		// the dialog alone, as an answer of "Cancel".
 		this.resolvingConflict = true;
 		try {
-			const choice = await new HotkeyConflictModal(keys, conflicts).ask();
-			if (choice === "reassign") this.pendingReassignments = conflicts;
-			else if (choice === "cancel") this.keysElement.keys = previousKeys;
+			await HotkeyConflictModal.checkDraft(this.keysElement, { kind: "soundboard", uuid: this.loadedSoundboard.uuid }, previousKeys);
 		} finally {
 			this.resolvingConflict = false;
 		}
@@ -184,6 +166,7 @@ export default class SoundboardModal extends Modal {
 	}
 
 	private async save(): Promise<void> {
+		if (this.resolvingConflict || this.keysElement.isRecording) return;
 		if (!this.loadedSoundboard || this.saving) return;
 
 		// One save at a time, from the parsing of the path until the backend answered.
@@ -203,18 +186,6 @@ export default class SoundboardModal extends Modal {
 			} catch (error) {
 				void new MessageModal(t("errors.library.saveFailed"), presentCommandError(error, t("errors.library.saveFailed")), true).open();
 				return;
-			}
-
-			// The soundboard is saved: the bindings a "Reassign" named can go now. One that
-			// fails is said, and the form closes all the same — its own change has gone through.
-			const reassignments = this.pendingReassignments;
-			this.pendingReassignments = [];
-			if (reassignments.length > 0) {
-				try {
-					await applyReassignments(reassignments);
-				} catch (error) {
-					void new MessageModal(t("errors.library.saveFailed"), presentCommandError(error, t("errors.library.saveFailed")), true).open();
-				}
 			}
 
 			this.close();
